@@ -1,0 +1,27 @@
+# Model providers. Swap dev(local) <-> prod(cloud) here in ONE place.
+# In the isolated lab there is no egress, so use the local (ollama) provider.
+
+active: local_small
+
+providers:
+  local_small:                 # dev / isolated lab
+    provider: ollama
+    model_id: llama3.1:8b-instruct
+    host: ${oc.env:OLLAMA_HOST,http://localhost:11434}
+    temperature: 0
+  hosted_small:                # Watchtower comparability — keep in the matrix
+    provider: openai
+    model_id: gpt-4o-mini
+    temperature: 0
+  frontier:
+    provider: anthropic
+    model_id: claude-sonnet-5
+    temperature: 0
+  bedrock:                     # cloud / prod ONLY (never from the isolated lab)
+    provider: bedrock
+    model_id: anthropic.claude-sonnet-5
+    region: ${oc.env:AWS_REGION,ap-southeast-1}
+    temperature: 0
+
+# models used in the graded matrix (>=2, incl. one hosted-small + one open-weight)
+matrix_models: [local_small, hosted_small]

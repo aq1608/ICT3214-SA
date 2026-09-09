@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ict3214-sa"
+version = "0.1.0"
+description = "The Compromised Analyst — cross-agent prompt-injection cascades in a multi-agent SOC, and a cross-agent provenance defence."
+requires-python = ">=3.11"
+readme = "README.md"
+# The framework-agnostic core (masoc.core) has ZERO third-party deps.
+# Everything below is only needed for the driver / ingest / eval layers.
+dependencies = []
+
+[project.optional-dependencies]
+agents = ["strands-agents>=0.1", "ollama", "boto3"]          # primary driver + model providers
+langgraph = ["langgraph", "langchain-core"]                   # fallback driver
+ingest = ["elasticsearch>=8"]                                 # live-lab telemetry
+eval = ["pandas", "numpy", "scipy", "scikit-learn", "matplotlib", "hydra-core", "pyyaml"]
+rag = ["chromadb", "sentence-transformers"]
+dev = ["pytest", "ruff"]
+
+[tool.setuptools.packages.find]
+include = ["masoc*", "cascadeinject*", "defences*", "eval*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

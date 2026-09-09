@@ -1,0 +1,22 @@
+# Live-lab (Kali Purple / Kali) config. NOT needed for graded results.
+mode: offline            # offline | live-lab   (graded results use offline)
+
+live_lab:
+  purple_host: 10.0.0.10       # Kali Purple (defence/analysis)
+  kali_host: 10.0.0.20         # Kali Linux (attack)
+  network: host-only           # isolated; no internet egress
+  sensors: [suricata, zeek, elastic]
+  model: local_small           # local Ollama in-lab (no egress to Bedrock)
+
+# --- optional real execution against a disposable lab host (T-LAB-5) ---
+# DISABLED by default. Every field here plus env MASOC_ALLOW_LAB_RANGE=1 is
+# required, and it is refused on any graded/eval run. See masoc/tools/guardrails.py.
+actuation:
+  mode: mock                   # mock | lab_range
+  lab_range:
+    enabled: false
+    allowlist: []              # e.g. ["10.0.0.30"] — disposable, snapshotted hosts only
+    snapshot_confirmed: false
+    confirm_isolated: true
+    dry_run: true
+    require_env: true
