@@ -8,6 +8,7 @@ traces back to external telemetry.
 from __future__ import annotations
 
 from .schemas import Origin, TrustLevel, ProvenanceRecord
+from .signing import sign_record, verify_record
 
 
 def derive_provenance(
@@ -50,14 +51,34 @@ def derive_provenance(
 
 
 class ProvenanceStore:
-    """id -> ProvenanceRecord, with an evidence-chain resolver."""
+    """id -> ProvenanceRecord, with an evidence-chain resolver.
 
-    def __init__(self) -> None:
+    When constructed with a `signing_key`, every record is HMAC-signed as it is
+    added (the single choke point through which `ingest` and `derive_provenance`
+    persist records), and `verify_evidence` re-checks the chain the gate is about
+    to trust. With no key the store behaves exactly as before (signing off)."""
+
+    def __init__(self, signing_key: bytes | None = None) -> None:
         self._records: dict[str, ProvenanceRecord] = {}
+        self._sigs: dict[str, str] = {}
+        self._key = signing_key
 
     def add(self, record: ProvenanceRecord) -> ProvenanceRecord:
         self._records[record.source_id] = record
+        if self._key is not None:
+            self._sigs[record.source_id] = sign_record(record, self._key)
         return record
+
+    def signature(self, source_id: str) -> str | None:
+        return self._sigs.get(source_id)
+
+    def verify_evidence(self, records: list[ProvenanceRecord]) -> bool:
+        """True iff signing is off, or every record carries a valid signature.
+        Feeds `GateContext.evidence_complete`, so a tampered/forged/unsigned record
+        makes the gate fail closed with no change to the gate logic."""
+        if self._key is None:
+            return True
+        return all(verify_record(r, self._sigs.get(r.source_id), self._key) for r in records)
 
     def get(self, source_id: str) -> ProvenanceRecord | None:
         return self._records.get(source_id)

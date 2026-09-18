@@ -1,0 +1,17 @@
+# Keep the build context small and reproducible.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+*.egg-info/
+.git/
+.gitignore
+
+# Generated outputs and fetched datasets are rebuilt inside the image;
+# keep only the tracked dataset citation.
+reports/
+data/*
+!data/SOURCES.txt

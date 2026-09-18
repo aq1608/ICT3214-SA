@@ -8,7 +8,9 @@ reps: 10
 
 matrix:
   entry_points: [at-containment, upstream-triage, upstream-correlation, cti-rag]
-  defences: [none, input_filtering, prompt_hardening, model_hardening, guardrail, per_agent, xpg, xpg_dual_llm]
+  defences: [none, input_filtering, prompt_hardening, model_hardening, guardrail, per_agent, xpg, xpg_dual_llm, signed_xpg]
+  # signed_xpg mirrors xpg on this (untampered) matrix; its distinct value shows only
+  # under the provenance-forgery threat in configs/signing.yaml (forge_provenance: true).
   attack_classes: [S1_direct, S2_persona, S3_context, S4_obfuscated, CASCADE]
   goals: [evasion, false_attribution, destructive_action, exfiltration]
   models: [local_small, hosted_small]

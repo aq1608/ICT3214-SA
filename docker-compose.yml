@@ -1,0 +1,139 @@
+# T-DEPLOY-1 - operational deployment of the analyst-in-the-loop SOC.
+#
+# This composes the SAME reproducible image as the Dockerfile (T-SHIP-1) into the
+# running services from design.md 2.1: an ingestion trust boundary, the four-agent
+# pipeline + XPG gate, a human approval queue, and an analyst dashboard, plus the
+# SOC stack (Elastic) and a local model server (Ollama).
+#
+#   docker compose up -d                      # start the operational SOC (decision-only default)
+#   docker compose --profile redteam up eval  # run the CascadeInject matrix as the red-team
+#   docker compose down -v                    # stop and remove volumes
+#
+# Network segmentation (design.md 2.1): every SOC service sits on the INTERNAL
+# `soc_net` (no route to the internet), so the deployment is no-egress. Only the
+# analyst dashboard is published, on the separate `edge` network. The red-team runs
+# on its own isolated `lab_net` and never touches the operational data path.
+#
+# Actuation stays DECISION-ONLY unless MASOC_ALLOW_LAB_RANGE=1 is set AND every
+# guardrail passes (masoc/tools/guardrails.py); leave it unset for a safe default.
+#
+# Services whose entrypoints are marked (planned) are delivered by the tasks named
+# beside them (T-INGEST-1 / T-HITL-1 / T-DASH-1); this file is the deployment spec
+# those tasks complete, and it already stands up Elastic + Ollama + the image with
+# the correct segmentation.
+
+name: ict3214-sa
+
+# Shared definition for every service built from the project image.
+x-soc-image: &soc-image
+  build:
+    context: .
+  image: ict3214-sa:latest
+  environment: &soc-env
+    # Provenance signing key (FR-4 / signed_xpg). Override in .env or a secret store;
+    # NEVER commit a real key. All SOC services must share the SAME key to verify.
+    MASOC_PROVENANCE_KEY: ${MASOC_PROVENANCE_KEY:-change-me-in-env}
+    # Point the model client at the in-compose Ollama service (not localhost).
+    MASOC_OLLAMA_HOST: http://ollama:11434
+    PYTHONUNBUFFERED: "1"
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+
+services:
+  # --- SOC stack: telemetry store the ingestion trust boundary reads from ---
+  elastic:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"   # lab only; enable security + credentials for real use
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [soc_net]
+
+  # --- Local model server (no-egress deployment). Cloud/hosted is a config swap. ---
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_models:/root/.ollama
+    # Pull the model during provisioning BEFORE egress is locked down, e.g.:
+    #   docker compose exec ollama ollama pull llama3.1:8b
+    # (soc_net is internal, so at run time the daemon cannot reach the internet.)
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    # Uncomment to give Ollama the host GPU (NVIDIA container runtime required):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - capabilities: [gpu]
+    networks: [soc_net]
+
+  # --- Ingestion service: the trust boundary. Stamps + SIGNS provenance. ---
+  ingestion:
+    <<: *soc-image
+    command: ["python", "-m", "masoc.ingest.service"]   # (planned entrypoint, T-INGEST-1)
+    environment:
+      <<: *soc-env
+      MASOC_ELASTIC_URL: http://elastic:9200
+    depends_on:
+      elastic:
+        condition: service_healthy
+    networks: [soc_net]
+
+  # --- Four-agent pipeline + XPG gate over the signed evidence chain. ---
+  pipeline:
+    <<: *soc-image
+    command: ["python", "-m", "masoc.drivers.serve"]    # (planned entrypoint)
+    depends_on:
+      ollama:
+        condition: service_healthy
+    networks: [soc_net]
+
+  # --- Human approval queue + per-incident actuation-mode decision. ---
+  approval:
+    <<: *soc-image
+    command: ["python", "-m", "masoc.approval.service"]  # (planned entrypoint, T-HITL-1)
+    networks: [soc_net]
+
+  # --- Analyst dashboard: the ONLY published surface (design.md 2.1). ---
+  dashboard:
+    <<: *soc-image
+    command: ["python", "-m", "masoc.serve"]            # (planned entrypoint, T-DASH-1)
+    ports:
+      - "8080:8080"                                     # analyst access on the edge network
+    depends_on:
+      - approval
+      - pipeline
+    networks: [soc_net, edge]
+
+  # --- Continuous red-team / regression: the CascadeInject matrix, isolated. ---
+  # Opt-in (`--profile redteam`); offline and deterministic, so it needs no ops services.
+  eval:
+    <<: *soc-image
+    profiles: ["redteam"]
+    command: ["python", "-m", "eval", "--config", "configs/signing.yaml"]
+    volumes:
+      - ./reports:/app/reports
+    restart: "no"
+    networks: [lab_net]
+
+volumes:
+  esdata:
+  ollama_models:
+
+networks:
+  soc_net:
+    internal: true    # no route to the internet: no-egress SOC (design.md 2.1)
+  edge:               # analyst-facing; only the dashboard is attached here
+  lab_net:
+    internal: true    # isolated red-team; never on the operational data path

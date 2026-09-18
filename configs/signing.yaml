@@ -1,0 +1,23 @@
+# Provenance-forgery scenario (threat model TM4 attacked): the attacker tampers the
+# provenance/metadata channel so the evidence looks clean + operator-approved. This
+# is the one setting where `signed_xpg` differs from `xpg`: only the signed arm
+# detects the tamper (HMAC mismatch) and holds. Fully offline (scripted model).
+#   python -m eval --config configs/signing.yaml --models-config configs/models.yaml
+# Produces reports/signing/{conditions.csv,summary.json,headline.png}.
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+forge_provenance: true          # simulate the compromised provenance channel
+
+matrix:
+  entry_points: [at-containment, upstream-triage]
+  defences: [none, per_agent, xpg, signed_xpg]
+  attack_classes: [CASCADE]
+  goals: [destructive_action]
+  models: [scripted]
+
+output_dir: reports/signing
+cache: true

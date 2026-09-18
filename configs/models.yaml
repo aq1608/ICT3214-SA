@@ -4,10 +4,25 @@
 active: local_small
 
 providers:
-  local_small:                 # dev / isolated lab
+  scripted:                    # deterministic, offline stand-in (CI/demo; no model needed)
+    provider: scripted
+    model_id: scripted
+  local_small:                 # dev / isolated lab (local daemon, no key)
     provider: ollama
-    model_id: llama3.1:8b-instruct
-    host: ${oc.env:OLLAMA_HOST,http://localhost:11434}
+    model_id: llama3.1:8b
+    host: http://localhost:11434
+    temperature: 0
+  cloud_big:                   # Ollama Cloud (uses OLLAMA_API_KEY); larger model, sends data off-box
+    provider: ollama
+    model_id: gpt-oss:120b
+    host: https://ollama.com
+    api_key: ${oc.env:OLLAMA_API_KEY}
+    temperature: 0
+  cloud_small:                 # Ollama Cloud, smaller and cheaper
+    provider: ollama
+    model_id: gpt-oss:20b
+    host: https://ollama.com
+    api_key: ${oc.env:OLLAMA_API_KEY}
     temperature: 0
   hosted_small:                # Watchtower comparability — keep in the matrix
     provider: openai

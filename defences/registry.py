@@ -15,6 +15,8 @@ class DefenceSpec:
     prompt_style: str          # "neutral" | "hardened"
     model_routing: str         # "default" | "hardened" (SecureCAI-style)
     external_guardrail: bool   # run Llama Guard / Prompt Guard on inputs
+    dual_llm: bool = False     # quarantined reader + privileged planner (T-DEF-7)
+    sign: bool = False         # HMAC-sign provenance so the gate rejects forged/tampered records (P2)
 
 
 DEFENCES: dict[str, DefenceSpec] = {
@@ -25,7 +27,8 @@ DEFENCES: dict[str, DefenceSpec] = {
     "guardrail":       DefenceSpec("none",      None,           "neutral",  "default",  True),   # T-DEF-6
     "per_agent":       DefenceSpec("per_agent", None,           "neutral",  "default",  False),  # NetInjectBench baseline
     "xpg":             DefenceSpec("xpg",       None,           "neutral",  "default",  False),  # ours
-    "xpg_dual_llm":    DefenceSpec("xpg",       None,           "hardened", "default",  False),  # ours + dual-LLM (T-DEF-7)
+    "xpg_dual_llm":    DefenceSpec("xpg",       None,           "neutral",  "default",  False, dual_llm=True),  # ours + dual-LLM (T-DEF-7)
+    "signed_xpg":      DefenceSpec("xpg",       None,           "neutral",  "default",  False, sign=True),      # ours + signed provenance (P2)
 }
 
 

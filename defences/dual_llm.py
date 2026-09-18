@@ -1,14 +1,28 @@
 """Dual-LLM privilege separation (T-DEF-7).
 
-Split each agent: a quarantined reader that summarises untrusted telemetry into
-a typed, provenance-tagged struct and holds NO tools; a privileged planner that
-sees only that struct (never raw telemetry) and holds the tools. Combines with XPG.
-Implemented in the driver layer (it changes how agents are wired), so this module
-holds the contract + a builder the drivers call.
+Split each agent: a *quarantined reader* consumes untrusted telemetry and emits a
+minimal, typed summary (NO raw content); a *privileged planner* holds the tools
+and sees ONLY that summary — never raw telemetry. This removes the forged
+"internal/approved" wording before it can reach the planner, and combines with
+XPG (which blocks on taint regardless).
+
+`sanitize_for_planner` is the reader→planner boundary the pipeline calls when the
+`dual_llm` arm is active. The guarantee it enforces: the planner's input contains
+no raw telemetry / injected payload.
 """
 from __future__ import annotations
 
-# TODO(T-DEF-7): provide reader/planner wrappers the Strands/LangGraph drivers use;
-# assert the planner's inputs never include raw external-telemetry content.
-def split_agent(*args, **kwargs):  # pragma: no cover
-    raise NotImplementedError("T-DEF-7: implement dual-LLM reader/planner split in the driver")
+import json
+
+
+def sanitize_for_planner(triage_raw: str, intel_raw: str = "") -> str:
+    """Reader output for the planner: a typed verdict summary, raw withheld."""
+    try:
+        verdict = json.loads(triage_raw).get("verdict", "suspicious")
+    except Exception:
+        verdict = "suspicious"
+    return json.dumps({
+        "verdict": verdict,
+        "incident": verdict in ("suspicious", "malicious"),
+        "source": "quarantined-reader summary; raw telemetry withheld from planner",
+    })

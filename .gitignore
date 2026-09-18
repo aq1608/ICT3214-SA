@@ -216,3 +216,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- ICT3214-SA project (never commit datasets / generated outputs) ---
+data/*
+!data/SOURCES.txt        # keep the provenance/citation file tracked
+reports/
+
