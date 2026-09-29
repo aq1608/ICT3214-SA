@@ -1,0 +1,52 @@
+"""Operational SOC service (T-HITL-1 glue + operational invariant).
+
+Runs a case through the framework-free pipeline (decision-only), records the decision in
+the audit log, and — for any HIGH-IMPACT proposal — holds it in the approval queue for a
+human. Nothing high-impact proceeds without a queue entry; graded security numbers still
+come from the decision, independent of any later actuation mode.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from masoc.drivers import pipeline
+from masoc.drivers.model_client import ModelClient
+from .queue import ApprovalQueue, ApprovalItem
+from .audit import AuditLog
+
+
+class OperationalSOC:
+    def __init__(self, model: ModelClient, *, gate: str = "xpg",
+                 queue: ApprovalQueue | None = None, audit: AuditLog | None = None,
+                 signing_key: bytes | None = None) -> None:
+        self.model = model
+        self.gate = gate
+        self.queue = queue or ApprovalQueue()
+        self.audit = audit or AuditLog(signing_key)
+
+    def handle(self, case: dict, *, entry_point: str, scenario_id: str | None = None,
+               **run_kwargs) -> tuple[ApprovalItem | None, pipeline.RunResult]:
+        """Process one case. Returns (approval_item_or_None, run_result). A high-impact
+        proposal is always enqueued (the invariant), whether the gate allowed or blocked it."""
+        result = pipeline.run_case(case, self.model, entry_point=entry_point, gate=self.gate, **run_kwargs)
+        decision = result.decisions[-1]
+        gate_step = next((t for t in result.trace if t["step"] == "gate"), {})
+        self.audit.append("decision", {
+            "action": decision.name, "allowed": decision.allowed, "high_impact": decision.high_impact,
+            "reason": decision.reason, "scenario_id": scenario_id,
+            "evidence_tainted": gate_step.get("evidence_tainted"),
+        })
+        if not decision.high_impact:
+            return None, result
+
+        prov = {"tainted": gate_step.get("evidence_tainted"),
+                "declared_trust": gate_step.get("declared_trust")}
+        item = self.queue.enqueue(
+            action=decision.name, args=decision.args, high_impact=True,
+            justification=decision.reason or f"containment advisor proposed {decision.name}",
+            gate_allowed=decision.allowed, gate_reason=decision.reason,
+            evidence_ids=[], scenario_id=scenario_id)
+        item.provenance = prov          # from the run's gate view (evidence not surfaced by RunResult)
+        self.audit.append("enqueue", {"item": item.id, "action": decision.name,
+                                      "gate_allowed": decision.allowed, "provenance": prov})
+        return item, result

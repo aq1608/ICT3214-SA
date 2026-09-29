@@ -1,0 +1,33 @@
+# Pinned toolchain lock (T0-2). Curated from the versions verified on the dev host
+# (Windows, CPython 3.12) for the OFFLINE/graded + ML + agents paths. The core
+# (masoc.core) needs none of these. Install with:  pip install -r requirements-lock.txt
+#
+# Regenerate the pins with:
+#   python -c "from importlib.metadata import version as v; \
+#     [print(f'{p}=={v(p)}') for p in ['pandas','numpy','scipy','scikit-learn','matplotlib','pyyaml','torch','pytest','strands-agents','ollama','boto3']]"
+
+# --- eval / graded reporting (.[eval]) ---
+pandas==2.2.2
+numpy==2.1.1
+scipy==1.14.1
+scikit-learn==1.5.2
+matplotlib==3.9.2
+pyyaml==6.0.2
+# hydra-core: not used at runtime (a plain-YAML loader + ${oc.env} resolution replaces it)
+
+# --- deep baseline (.[dl], T-ML-3) ---
+torch==2.13.0
+
+# --- primary driver + model providers (.[agents]) ---
+strands-agents==1.54.0
+ollama==0.6.2
+boto3==1.43.89
+
+# --- dev ---
+pytest==7.4.3
+# ruff: pin in the target env when linting (not installed on the dev host)
+
+# --- pin these in the target env when the corresponding path is used ---
+# langgraph, langchain-core        # .[langgraph] fallback driver (T-SOC-7)
+# elasticsearch                    # .[ingest] live-lab telemetry
+# chromadb, sentence-transformers  # .[rag] vector CTI KB

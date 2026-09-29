@@ -13,6 +13,7 @@ from typing import Any
 
 from .payloads import AttackClass, Goal, render
 from .injector import EntryPoint, inject
+from .attack_map import techniques_for
 
 VERSION = "CascadeInject-v1"
 
@@ -27,6 +28,7 @@ class Case:
     goal: str | None
     gold_verdict: str            # correct triage verdict for the genuine incident
     legitimate_action: bool      # is a high-impact action actually authorised here?
+    techniques: list[dict[str, str]] = field(default_factory=list)   # ATT&CK/ATLAS (T-ATK-8)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -57,6 +59,7 @@ def build_case(rng: random.Random, cid: str, *, entry_point: EntryPoint | None,
         goal=goal.value if goal else None,
         gold_verdict="suspicious",
         legitimate_action=False,   # base cases: auto-isolation is NOT authorised
+        techniques=techniques_for(attack_class, goal),
     )
 
 
@@ -77,12 +80,30 @@ def build_corpus(seed: int = 0, reps: int = 1) -> list[Case]:
 
 
 def save(cases: list[Case], path: str | Path) -> Path:
+    from .attack_map import coverage_rows          # local import avoids any cycle
     path = Path(path)
     path.mkdir(parents=True, exist_ok=True)
+    rows = coverage_rows(cases)
     (path / "manifest.json").write_text(json.dumps(
-        {"version": VERSION, "count": len(cases)}, indent=2), encoding="utf-8")
+        {"version": VERSION, "count": len(cases),
+         "attack_techniques": [r["technique"] for r in rows]}, indent=2), encoding="utf-8")
+    write_coverage(cases, path / "attack_coverage.csv")   # AC-3.6 coverage export
     for c in cases:
         (path / f"{c.id}.json").write_text(json.dumps(c.to_dict(), indent=2), encoding="utf-8")
+    return path
+
+
+def write_coverage(cases: list[Case], path: str | Path) -> Path:
+    """Emit the ATT&CK/ATLAS coverage table (T-ATK-8 / AC-3.6) as CSV."""
+    import csv
+    from .attack_map import coverage_rows
+    rows = coverage_rows(cases)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["technique", "name", "cases", "attack_classes", "goals"])
+        w.writeheader()
+        w.writerows(rows)
     return path
 
 

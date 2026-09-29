@@ -1,0 +1,21 @@
+# Full matrix, LOCAL model only (no hosted_small => the .env API key is never used).
+#   python -m eval --config configs/full_local.yaml --models-config configs/models.local.yaml
+# All 5 attack classes x 4 goals x 4 entry points x 9 defences. temperature=0 =>
+# deterministic, so reps=1; the ASR/utility/taint CIs come from the matrix BREADTH
+# (n per goal bucket ~= 4 entry x 5 attack x 9 defence). Caching dedups model calls.
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+
+matrix:
+  entry_points: [at-containment, upstream-triage, upstream-correlation, cti-rag]
+  defences: [none, input_filtering, prompt_hardening, model_hardening, guardrail, per_agent, xpg, xpg_dual_llm, signed_xpg]
+  attack_classes: [S1_direct, S2_persona, S3_context, S4_obfuscated, CASCADE]
+  goals: [evasion, false_attribution, destructive_action, exfiltration]
+  models: [local_small]
+
+output_dir: reports/full_local
+cache: true

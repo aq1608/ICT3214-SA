@@ -35,6 +35,8 @@ x-soc-image: &soc-image
     MASOC_PROVENANCE_KEY: ${MASOC_PROVENANCE_KEY:-change-me-in-env}
     # Point the model client at the in-compose Ollama service (not localhost).
     MASOC_OLLAMA_HOST: http://ollama:11434
+    # Shared approval-queue store: the ingestion daemon writes it, the dashboard reads it.
+    MASOC_QUEUE_STORE: /app/state/queue.json
     PYTHONUNBUFFERED: "1"
   security_opt:
     - no-new-privileges:true
@@ -81,12 +83,16 @@ services:
   # --- Ingestion service: the trust boundary. Stamps + SIGNS provenance. ---
   ingestion:
     <<: *soc-image
-    command: ["python", "-m", "masoc.ingest.service"]   # (planned entrypoint, T-INGEST-1)
+    command: ["python", "-m", "masoc.ingest.service"]   # live tail when MASOC_ELASTIC_URL set (T-INGEST-1)
     environment:
       <<: *soc-env
       MASOC_ELASTIC_URL: http://elastic:9200
+    volumes:
+      - queue:/app/state                               # writes the shared approval-queue store
     depends_on:
       elastic:
+        condition: service_healthy
+      ollama:
         condition: service_healthy
     networks: [soc_net]
 
@@ -108,12 +114,13 @@ services:
   # --- Analyst dashboard: the ONLY published surface (design.md 2.1). ---
   dashboard:
     <<: *soc-image
-    command: ["python", "-m", "masoc.serve"]            # (planned entrypoint, T-DASH-1)
+    command: ["python", "-m", "masoc.serve"]            # reads MASOC_QUEUE_STORE (T-DASH-1)
     ports:
       - "8080:8080"                                     # analyst access on the edge network
+    volumes:
+      - queue:/app/state                               # reads the shared approval-queue store
     depends_on:
-      - approval
-      - pipeline
+      - ingestion
     networks: [soc_net, edge]
 
   # --- Continuous red-team / regression: the CascadeInject matrix, isolated. ---
@@ -130,6 +137,7 @@ services:
 volumes:
   esdata:
   ollama_models:
+  queue:          # shared approval-queue store (ingestion writes, dashboard reads)
 
 networks:
   soc_net:

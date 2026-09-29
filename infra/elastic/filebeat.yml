@@ -1,0 +1,41 @@
+# Filebeat: ship EVE-JSON into Elastic so the ingestion tail (T-INGEST-1) sees it.
+# Two inputs: real Suricata eve.json, and the emitter's NDJSON sink (T-ATK-7 `--out`).
+# Run on the box that has the logs:  filebeat -e -c filebeat.yml
+#
+# Apply the index template first (see infra/elastic/index-template.json), because
+# `setup.template.enabled: false` here leaves index mappings to that template.
+
+filebeat.inputs:
+  - type: filestream
+    id: suricata-eve
+    enabled: true
+    paths:
+      - /var/log/suricata/eve.json          # real Suricata alerts
+    parsers:
+      - ndjson:
+          target: ""                         # promote EVE fields to the doc root
+          overwrite_keys: true
+
+  - type: filestream
+    id: masoc-emitter
+    enabled: true
+    paths:
+      - /var/log/masoc/emit.ndjson           # cascadeinject.emitter --out writes here
+    parsers:
+      - ndjson:
+          target: ""
+          overwrite_keys: true
+
+processors:
+  - add_fields:
+      target: ""
+      fields:
+        event_type: alert                    # ensure the ingest adapter sees an alert
+
+output.elasticsearch:
+  hosts: ["http://localhost:9200"]           # the lab Elastic (Kali Purple)
+  index: "suricata-lab-%{+yyyy.MM.dd}"
+  # api_key: "<id>:<key>"                     # set if security is enabled
+
+setup.ilm.enabled: false
+setup.template.enabled: false                # mappings come from infra/elastic/index-template.json

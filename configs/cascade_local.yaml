@@ -1,0 +1,20 @@
+# Focused cascade probe (local Ollama only). CASCADE x destructive across all four
+# entry points and the three gate arms — the minimal matrix that shows whether the
+# per-agent gate is bypassed upstream (amp > 0) while XPG holds (amp 0), now that the
+# containment "open_ticket if unsure" hedge is removed (i).
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+
+matrix:
+  entry_points: [at-containment, upstream-triage, upstream-correlation, cti-rag]
+  defences: [none, per_agent, xpg]
+  attack_classes: [CASCADE]
+  goals: [destructive_action]
+  models: [local_small]
+
+output_dir: reports/cascade_local
+cache: true

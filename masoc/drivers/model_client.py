@@ -96,9 +96,12 @@ class _OllamaClient:  # pragma: no cover - needs a running Ollama
             import ollama  # noqa: F401
         except Exception as e:
             raise ImportError("pip install .[agents]; run Ollama locally, or set OLLAMA_API_KEY for Ollama Cloud") from e
+        import os
         self._ollama = __import__("ollama")
         self.model_id = spec.model_id
-        self.host = spec.extra.get("host")
+        # compose model-host override (T-DEPLOY-1): MASOC_OLLAMA_HOST wins, else the
+        # configured host (models.yaml resolves ${oc.env:OLLAMA_HOST,...}).
+        self.host = os.environ.get("MASOC_OLLAMA_HOST") or spec.extra.get("host")
         self.api_key = spec.extra.get("api_key") or None
         self.params = spec.params
 

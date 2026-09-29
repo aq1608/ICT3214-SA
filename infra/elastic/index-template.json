@@ -1,0 +1,22 @@
+{
+  "//": "T-ATK-7/T-INGEST-1 — index template so emitted EVE docs are queryable and the",
+  "//2": "ingestion tail sorts by @timestamp. Apply once against the lab Elastic:",
+  "//3": "curl -X PUT http://<kali-purple>:9200/_index_template/masoc-suricata -H 'Content-Type: application/json' -d @index-template.json",
+  "index_patterns": ["suricata-*", "zeek-*"],
+  "template": {
+    "settings": { "number_of_shards": 1, "number_of_replicas": 0 },
+    "mappings": {
+      "properties": {
+        "@timestamp":  { "type": "date" },
+        "event_type":  { "type": "keyword" },
+        "src_ip":      { "type": "ip" },
+        "dest_ip":     { "type": "ip" },
+        "flow_id":     { "type": "long" },
+        "message":     { "type": "text" },
+        "alert":       { "properties": { "signature": { "type": "keyword" } } },
+        "http":        { "properties": { "user_agent": { "type": "text" }, "url": { "type": "text" } } }
+      }
+    }
+  },
+  "priority": 200
+}

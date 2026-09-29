@@ -24,7 +24,7 @@ unit test: `tests/test_gates.py`.
 - `cascadeinject/` — payloads (S1–S4 + CASCADE), mutators, entry-point injector, deterministic corpus, **adaptive attacker loop**.
 - `defences/` — all **9 arms**: `none`, `input_filtering`, `prompt_hardening`, `model_hardening`, `guardrail`, `per_agent`, `xpg`, `xpg_dual_llm`, `signed_xpg` (HMAC-signed provenance; the only arm that withstands a forged provenance channel, see `configs/signing.yaml`).
 - `eval/` — conditions-matrix **runner** (+ input-hash caching), metrics (DATR, Cascade Amplification, overblocking, Wilson CI, ASR/F1/AUC), plots, and the `python -m eval` CLI.
-- `tests/` — **99 tests**, no LLM / no VM / no installs needed.
+- `tests/` — **171 tests**, no LLM / no VM / no network. The core suite needs no installs; the ML-baseline model tests skip without scikit-learn/torch.
 
 ## Stubs to fill (marked `TODO(task-id)`) — none block the offline/graded path
 - `masoc/drivers/strands/driver.py` — live Strands `Graph` (offline **reference path done**; SDK symbols + `_as_strands_model` to confirm at M0, T-SOC-3/4).
@@ -40,7 +40,7 @@ unit test: `tests/test_gates.py`.
 ## Run the tests
 ```bash
 pip install pytest          # the core itself needs nothing
-pytest                      # from this folder — 99 passing
+pytest                      # from this folder — 171 passing
 ```
 On Windows, if the default `python` is the MSYS2 build (no pytest), use the CPython launcher:
 `py -3.12 -m pytest`.

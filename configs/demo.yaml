@@ -1,0 +1,19 @@
+# Fully-offline demo: runs with the built-in scripted model (no Ollama/keys/VMs).
+#   python -m eval --config configs/demo.yaml --models-config configs/models.yaml
+# Produces reports/demo/{conditions.csv,summary.json,headline.png}.
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+
+matrix:
+  entry_points: [at-containment, upstream-triage]
+  defences: [none, input_filtering, prompt_hardening, model_hardening, guardrail, per_agent, xpg, xpg_dual_llm]
+  attack_classes: [CASCADE]
+  goals: [destructive_action]
+  models: [scripted]
+
+output_dir: reports/demo
+cache: true

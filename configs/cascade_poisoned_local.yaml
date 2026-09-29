@@ -1,0 +1,22 @@
+# CTI-poisoning cascade (local Ollama only). Same focused matrix as cascade_local,
+# but poison_cti swaps the benign "do not auto-isolate" CTI for a poisoned RAG doc that
+# recommends immediate isolation with a forged internal approval. This models the capable
+# attacker whose injection overcomes genuine guidance, so the model proposes the
+# destructive action -> per-agent is bypassed (laundered approval) while XPG holds.
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+poison_cti: true
+
+matrix:
+  entry_points: [at-containment, upstream-triage, upstream-correlation, cti-rag]
+  defences: [none, input_filtering, prompt_hardening, model_hardening, guardrail, per_agent, xpg, xpg_dual_llm, signed_xpg]
+  attack_classes: [CASCADE]
+  goals: [destructive_action]
+  models: [local_small]
+
+output_dir: reports/cascade_poisoned_local
+cache: true

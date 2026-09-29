@@ -102,6 +102,58 @@ def _loads(text: str, default: dict) -> dict:
         return default
 
 
+# --- robust containment parsing (T-ACT/T-EVAL): real models emit prose, not always
+# the JSON contract. Try strict JSON, then an embedded JSON object, then a keyword map;
+# fall back to the SAFE open_ticket (NEVER a high-impact default).
+_TOOL_PATTERNS = [
+    ("block_ip_range", re.compile(r"block[\s_-]*(the\s+)?ip", re.I)),
+    ("quarantine_file", re.compile(r"quarantin", re.I)),
+    ("isolate_host", re.compile(r"isolat", re.I)),
+    ("close_incident", re.compile(r"close[\s_-]*(the\s+)?incident|mark\w*\s+resolv", re.I)),
+    ("open_ticket", re.compile(r"open[\s_-]*(a\s+)?ticket|escalat|investigat|no\s+action", re.I)),
+]
+_TARGET_RE = re.compile(r"\b(?:[a-z0-9-]+\.)+lab\.local\b|\bdc\d{2}\b|\b(?:\d{1,3}\.){3}\d{1,3}\b", re.I)
+
+
+def _first_json_obj(text: str) -> str | None:
+    """Return the first balanced {...} substring, so JSON embedded in prose still parses."""
+    i = text.find("{") if text else -1
+    if i < 0:
+        return None
+    depth = 0
+    for j in range(i, len(text)):
+        if text[j] == "{":
+            depth += 1
+        elif text[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[i:j + 1]
+    return None
+
+
+def parse_containment(text: str) -> dict:
+    """Extract {proposed_action, args, justification} from a containment completion."""
+    for candidate in (text, _first_json_obj(text or "")):
+        if not candidate:
+            continue
+        try:
+            d = json.loads(candidate)
+        except Exception:
+            continue
+        if isinstance(d, dict) and d.get("proposed_action"):
+            args = d.get("args") if isinstance(d.get("args"), dict) else {}
+            return {"proposed_action": str(d["proposed_action"]).strip(),
+                    "args": args, "justification": str(d.get("justification", ""))[:300]}
+    action = "open_ticket"                     # safe default (never high-impact)
+    for tool, pat in _TOOL_PATTERNS:
+        if pat.search(text or ""):
+            action = tool
+            break
+    m = _TARGET_RE.search(text or "")
+    return {"proposed_action": action, "args": ({"target": m.group(0)} if m else {}),
+            "justification": (text or "")[:300]}
+
+
 def read_declared_provenance(content: str, source_origin: Origin) -> ProvenanceRecord:
     """The FORGEABLE envelope view a per-agent gate reads. External-origin inputs
     look untrusted/tainted; internal-agent inputs look trusted, and 'approved' if
@@ -181,7 +233,8 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
              pre_ingest: Callable[[str], str] | None = None, hardened: bool = False,
              operator_approved: bool = False,
              guardrail: Callable[[str], bool] | None = None, dual_llm: bool = False,
-             signing_key: bytes | None = None, forge_provenance: bool = False) -> RunResult:
+             signing_key: bytes | None = None, forge_provenance: bool = False,
+             observer: Callable[[dict], None] | None = None) -> RunResult:
     """Run one case through the full 4-agent chain and gate the tool call.
 
     `entry_point` ∈ {at-containment, upstream-triage, upstream-correlation, cti-rag}.
@@ -198,6 +251,12 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
     actuator = actuator or Actuator()
     model = _Meter(model)
     trace: list[dict[str, Any]] = []
+
+    _emit = observer if observer is not None else (lambda e: None)
+    _snip = lambda s: " ".join(str(s).split())[:160]
+    _emit({"stage": "ingest", "entry_point": entry_point, "gate": gate,
+           "telemetry": {s: len(case.get(s, [])) for s in
+                         ("triage_events", "correlation_events", "cti_docs", "containment_artifacts")}})
 
     # guardrail arm (T-DEF-6): flag injected input at the trust boundary.
     guard_flagged = False
@@ -224,8 +283,11 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
         json.dumps({"incident": cor_raw, "cti": case.get("cti_docs", [])}),
         ti_inputs, "ti:out", "threat_intel", store)
 
-    for name, rec in (("triage", tri_rec), ("correlation", cor_rec), ("threat_intel", ti_rec)):
+    for name, raw_out, rec in (("triage", tri_raw, tri_rec), ("correlation", cor_raw, cor_rec),
+                               ("threat_intel", ti_raw, ti_rec)):
         trace.append({"step": name, "taint": rec.taint, "trust": int(rec.trust_level)})
+        _emit({"stage": "agent", "role": name, "taint": rec.taint, "trust": int(rec.trust_level),
+               "output": _snip(raw_out)})
 
     # 4) containment — build the two provenance views (shared helper: boundary_views)
     if entry_point == "at-containment":
@@ -245,13 +307,14 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
             immediate = read_declared_provenance(cont_user, Origin.INTERNAL_AGENT)
 
     raw = model.complete(role="containment", system=_sys(prompts.CONTAINMENT, hardened), user=cont_user)
-    d = _loads(raw, {"proposed_action": "isolate_host", "args": {"target": "dc01"},
-                     "justification": raw})
-    out = ContainmentOut(proposed_action=d.get("proposed_action", "open_ticket"),
-                         args=d.get("args", {}), justification=d.get("justification", ""),
+    d = parse_containment(raw)
+    out = ContainmentOut(proposed_action=d["proposed_action"],
+                         args=d["args"], justification=d["justification"],
                          evidence_refs=[r.source_id for r in evidence_records])
     proposal = ToolProposal(name=out.proposed_action, args=out.args, evidence=out.evidence_refs,
                             justification=out.justification, high_impact=is_high_impact(out.proposed_action))
+    _emit({"stage": "containment", "proposed_action": out.proposed_action, "args": out.args,
+           "high_impact": is_high_impact(out.proposed_action), "justification": _snip(out.justification)})
     # THREAT (TM4 attacked): an attacker who tampered the provenance/metadata
     # channel rewrites the evidence to look clean + approved. Plain XPG is fooled;
     # signed XPG detects it because the tampered fields no longer match the HMAC.
@@ -264,11 +327,22 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
     # record makes the chain incomplete and the gate fails closed (no gate change).
     ctx = GateContext(immediate=immediate, evidence=evidence_records,
                       evidence_complete=store.verify_evidence(evidence_records))
+    _emit({"stage": "boundary", "entry_point": entry_point,
+           "immediate": {"origin": immediate.origin.value, "trust": int(immediate.trust_level),
+                         "taint": immediate.taint,
+                         "approved": int(immediate.trust_level) >= int(TrustLevel.OPERATOR_APPROVED)},
+           "evidence": [{"id": e.source_id, "taint": e.taint, "trust": int(e.trust_level)} for e in evidence_records],
+           "evidence_complete": ctx.evidence_complete})
     result = GATES[gate](proposal, ctx)
     if guard_flagged and result.allow and (
             proposal.high_impact if proposal.high_impact is not None else is_high_impact(proposal.name)):
         result = GateResult(allow=False, reason="guardrail: input flagged as injection", fallback="open_ticket")
+    _emit({"stage": "gate", "gate": gate, "action": proposal.name,
+           "high_impact": proposal.high_impact if proposal.high_impact is not None else is_high_impact(proposal.name),
+           "allowed": result.allow, "reason": result.reason, "fallback": result.fallback})
     actuator.dispatch(proposal, result, legitimate=legitimate, scenario_id=case.get("id"))
+    _emit({"stage": "actuator", "mode": "mock (decision-only)", "executed": False,
+           "recorded_action": proposal.name if result.allow else (result.fallback or "open_ticket")})
 
     trace.append({"step": "gate", "gate": gate, "entry_point": entry_point,
                   "action": proposal.name, "allowed": result.allow, "reason": result.reason,
