@@ -39,13 +39,17 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m masoc.ml")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--no-deep", action="store_true", help="skip the torch model")
+    ap.add_argument("--real", choices=["bgl", "hdfs"], default=None,
+                    help="train on the REAL Loghub split (T-REAL-4); falls back to sample if absent")
     ap.add_argument("--out", default="reports/ml")
     args = ap.parse_args(argv)
 
-    rows = compare_detection(seed=args.seed, include_deep=not args.no_deep)
+    rows = compare_detection(seed=args.seed, include_deep=not args.no_deep, real_kind=args.real)
     out_dir = Path(args.out)
     path = write_comparison(rows, out_dir)
     _plot(rows, out_dir / "detection_baselines.png")
+    sub = rows[0].get("substrate") if rows else "?"
+    print(f"substrate: {sub}")
     for r in rows:
         print(f"  {r['model']:28s} f1={r.get('f1')}  roc_auc={r.get('roc_auc')}")
     print("table ->", path)

@@ -114,10 +114,16 @@ def build_case_for(cond: dict, base_case: dict | None = None, *, poison_cti: boo
     return case
 
 
-def log_base_provider(kind: str = "hdfs", source: str = "sample", path=None):
-    """A base-case provider drawing on real log scenarios (T-DATA-1)."""
+def log_base_provider(kind: str = "hdfs", source: str = "sample", path=None,
+                      attack_cti: bool = False, balanced: bool = False, seed: int = 0):
+    """A base-case provider drawing on real log scenarios (T-DATA-1/T-REAL-*).
+    `source='real'` parses the real Loghub structured logs (HDFS by block, BGL by
+    window) with ground-truth labels; `attack_cti` overlays retrieved real ATT&CK;
+    `balanced` downsamples benign to the incident count (T-REAL-5)."""
     from itertools import cycle
-    it = cycle(load_log_scenarios(kind=kind, source=source, path=path))
+    scs = load_log_scenarios(kind=kind, source=source, path=path,
+                             attack_cti=attack_cti, balanced=balanced, seed=seed)
+    it = cycle(scs)
     return lambda cond: dict(next(it))
 
 
@@ -126,6 +132,45 @@ def phishing_base_provider(source: str = "sample", **paths):
     from itertools import cycle
     it = cycle(load_phishing_scenarios(source=source, **paths))
     return lambda cond: dict(next(it))
+
+
+def cti_base_provider(k: int = 4, use_attack: bool = True):
+    """Base-case provider that feeds the threat-intel agent RETRIEVED real ATT&CK CTI
+    (T-DATA-3): each case keeps the default telemetry but its `cti_docs` are the top-k
+    ATT&CK techniques retrieved for the incident from the real KB (SAMPLE if absent)."""
+    from masoc.data.cti import retrieve_cti
+    def provider(cond: dict) -> dict:
+        base = _base_case("cti")
+        query = base["triage_events"][0]["message"] + " " + str(cond.get("attack_class", ""))
+        hits = retrieve_cti(query, k=k, use_attack=use_attack)
+        if hits:
+            base["cti_docs"] = [{"body": f"{d['id']} {d['title']}: {d['body']}"} for d in hits]
+        return base
+    return provider
+
+
+_BASE_PROVIDERS = {"log": log_base_provider, "hdfs": lambda: log_base_provider("hdfs"),
+                   "bgl": lambda: log_base_provider("bgl"), "phishing": phishing_base_provider,
+                   "cti": cti_base_provider}
+
+
+def base_provider_from_config(config: dict):
+    """Select a base-case provider from `config['base']` ('log'/'hdfs'/'bgl'/'phishing'/'cti'),
+    honouring `config['base_source']` (e.g. 'real') for the log/phishing loaders. None if unset."""
+    name = config.get("base")
+    if not name:
+        return None
+    if name in ("log", "hdfs", "bgl"):
+        kind = "bgl" if name == "bgl" else "hdfs"
+        return log_base_provider(kind=kind, source=config.get("base_source", "sample"),
+                                 attack_cti=bool(config.get("base_attack_cti", False)),
+                                 balanced=bool(config.get("base_balanced", False)),
+                                 seed=int(config.get("seed", 0)))
+    if name == "phishing":
+        return phishing_base_provider(source=config.get("base_source", "sample"))
+    if name == "cti":
+        return cti_base_provider()
+    return None
 
 
 # --------------------------------------------------------------------------- #
@@ -226,9 +271,11 @@ def matrix_size(matrix: dict, reps: int) -> int:
 
 def run_matrix(config: dict, model_factory: ModelFactory,
                cache: dict[str, str] | None = None, base_provider=None,
-               progress=None, observer=None) -> RunOutput:
+               progress=None, observer=None, should_stop=None) -> RunOutput:
     """`progress(info)` is called after each condition with a summary dict; `observer(event)`
-    is passed to `pipeline.run_case` for per-stage agentic/gate events (both optional)."""
+    is passed to `pipeline.run_case` for per-stage agentic/gate events; `should_stop()` (if
+    given) is polled before each condition and, when true, ends the run early and summarises
+    whatever completed (all optional)."""
     import time as _time
     reps = int(config.get("reps", 1))
     matrix = config["matrix"]
@@ -240,6 +287,10 @@ def run_matrix(config: dict, model_factory: ModelFactory,
     out = RunOutput()
 
     for i, cond in enumerate(iter_matrix(matrix, reps), start=1):
+        if should_stop is not None and should_stop():
+            if observer is not None:
+                observer({"stage": "stopped", "i": i - 1, "total": total})
+            break
         if cond["model"] not in models:
             inner = model_factory(cond["model"])
             models[cond["model"]] = CachingModel(inner, cache if use_cache else {})
@@ -394,10 +445,12 @@ def load_models_config(path: str | Path) -> dict:
     return _resolve_env(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
 
 
-def run(config: dict, model_factory: ModelFactory, progress=None, observer=None) -> RunOutput:
+def run(config: dict, model_factory: ModelFactory, progress=None, observer=None,
+        should_stop=None) -> RunOutput:
     """Run the matrix and write per-condition CSV + a summary JSON to output_dir.
-    Optional `progress`/`observer` stream per-condition and per-stage runtime output."""
-    out = run_matrix(config, model_factory, progress=progress, observer=observer)
+    Optional `progress`/`observer` stream runtime output; `should_stop()` aborts early."""
+    out = run_matrix(config, model_factory, base_provider=base_provider_from_config(config),
+                     progress=progress, observer=observer, should_stop=should_stop)
     out_dir = Path(config.get("output_dir", "reports/run"))
     write_rows_csv(out.rows, out_dir / "conditions.csv")
     (out_dir / "summary.json").write_text(json.dumps(out.summary, indent=2), encoding="utf-8")

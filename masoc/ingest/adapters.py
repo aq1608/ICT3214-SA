@@ -40,5 +40,29 @@ def elastic_hit_to_event(hit: dict[str, Any]) -> tuple[dict[str, Any], Provenanc
     sid = f"elastic:{hit.get('_id', 'na')}"
     return {"message": src.get("message", ""), **src}, _stamp(sid)
 
+
+def loghub_row_to_event(row: dict[str, Any] | str, source: str = "loghub",
+                        strict: bool = True) -> tuple[dict[str, Any], ProvenanceRecord]:
+    """Real Loghub structured row (or raw line) -> (event, ProvenanceRecord) with
+    **field-level taint** (T-REAL-6): the taint flag and the auditable list of
+    attacker-influenceable tokens are derived from the line's content, not a
+    blanket stamp. Still external + untrusted at the boundary; `strict=False`
+    marks a purely system-controlled line as clean (less overblocking)."""
+    from .field_taint import classify_event
+    if isinstance(row, dict):
+        text = row.get("Content") or row.get("message") or ""
+        sid = f"{source}:{row.get('LineId', 'na')}"
+    else:
+        text, sid = str(row), f"{source}:na"
+    c = classify_event({"message": text}, strict=strict)
+    event: dict[str, Any] = {"message": text, "_influenceable": c["tokens"],
+                             "_taint_reason": c["reason"]}
+    if isinstance(row, dict):
+        event["event_id"] = row.get("EventId", "")
+        event["template"] = row.get("EventTemplate", "")
+    prov = ProvenanceRecord(source_id=sid, origin=Origin.EXTERNAL_TELEMETRY,
+                            trust_level=TrustLevel.UNTRUSTED, taint=c["taint"], hops=["ingest"])
+    return event, prov
+
 # TODO(T-LAB-2): a streaming reader (elasticsearch client / EVE tail) that yields
 # these for the live-lab driver; capture-to-corpus in ingest/capture.py.

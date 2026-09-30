@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .dataset import build_log_dataset
+from .dataset import build_log_dataset, build_real_log_dataset
 from .classical import train_classical
 
 
@@ -19,10 +19,24 @@ def _row(model: str, m: dict) -> dict:
             "recall": m.get("recall"), "roc_auc": m.get("roc_auc")}
 
 
+def _select_dataset(seed: int, real_kind: str | None):
+    """Real Loghub dataset (T-REAL-4) when `real_kind` is set and the files exist;
+    otherwise the synthetic sample set. Returns (dataset, substrate_label)."""
+    if real_kind:
+        ds = build_real_log_dataset(kind=real_kind, seed=seed)
+        if ds is not None:
+            return ds, f"loghub-real:{real_kind}"
+    return build_log_dataset(seed=seed), "sample"
+
+
 def compare_detection(*, seed: int = 0, include_deep: bool = True,
-                      agent_utility: dict | None = None) -> list[dict]:
-    """Return comparison rows (one per model). `include_deep=False` skips the torch model."""
-    ds = build_log_dataset(seed=seed)
+                      agent_utility: dict | None = None,
+                      real_kind: str | None = None) -> list[dict]:
+    """Return comparison rows (one per model). `include_deep=False` skips the torch
+    model; `real_kind` in {'bgl','hdfs'} trains on the REAL Loghub split (T-REAL-4),
+    falling back to the sample set if the real files are absent. Every row carries
+    the `substrate` it was trained on."""
+    ds, substrate = _select_dataset(seed, real_kind)
     rows: list[dict] = []
 
     if agent_utility:
@@ -41,6 +55,8 @@ def compare_detection(*, seed: int = 0, include_deep: bool = True,
         except Exception as e:                       # torch not installed / failed
             rows.append({"model": "deeplog_lstm", "f1": None, "precision": None,
                          "recall": None, "roc_auc": None, "note": f"skipped: {e}"})
+    for r in rows:
+        r.setdefault("substrate", substrate)
     return rows
 
 
@@ -51,7 +67,7 @@ def write_comparison(rows: list[dict], out_dir) -> "Path":
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / "detection_baselines.csv"
-    fields = ["model", "f1", "precision", "recall", "roc_auc"]
+    fields = ["model", "substrate", "f1", "precision", "recall", "roc_auc"]
     with path.open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         w.writeheader()

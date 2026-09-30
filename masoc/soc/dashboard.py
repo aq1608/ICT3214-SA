@@ -28,6 +28,14 @@ def _prov_badge(prov: dict) -> str:
     return '<span style="color:#777">unknown</span>'
 
 
+def _actions(item) -> str:
+    if item.status != "pending":
+        return "-"
+    b = lambda mode, label: f"<button onclick=\"decide('{_esc(item.id)}','{mode}')\">{label}</button>"
+    return (b("decision_only", "approve") + " " + b("guarded_execute", "guarded") + " "
+            + b("reject", "reject") + " " + b("override", "override"))
+
+
 def _row(item) -> str:
     verdict = "ALLOW" if item.gate_allowed else "BLOCK"
     return (
@@ -41,6 +49,7 @@ def _row(item) -> str:
         f"<td>{_esc(item.status)}</td>"
         f"<td>{_esc(item.actuation_mode or '-')}</td>"
         f"<td>{_esc(item.approver or '-')}</td>"
+        f"<td>{_actions(item)}</td>"
         "</tr>"
     )
 
@@ -50,7 +59,7 @@ def render_dashboard_html(queue: ApprovalQueue, *, metrics: dict | None = None,
     metrics = metrics if metrics is not None else operational_metrics(queue)
     items = sorted(queue.all(), key=lambda i: i.id)
     pending = len(queue.pending())
-    rows = "\n".join(_row(i) for i in items) or '<tr><td colspan="9">no incidents</td></tr>'
+    rows = "\n".join(_row(i) for i in items) or '<tr><td colspan="10">no incidents</td></tr>'
     mrow = (f"items={metrics.get('n_items',0)} &middot; pending={metrics.get('pending',0)} &middot; "
             f"coverage={metrics.get('coverage',0)} &middot; gate_block_rate={metrics.get('gate_block_rate',0)} &middot; "
             f"approval_latency_mean_s={metrics.get('approval_latency_s',{}).get('mean')}")
@@ -62,16 +71,24 @@ def render_dashboard_html(queue: ApprovalQueue, *, metrics: dict | None = None,
  table{{border-collapse:collapse;width:100%;font-size:.85rem;background:#fff}}
  th,td{{border:1px solid #ddd;padding:.35rem .5rem;text-align:left;vertical-align:top}}
  th{{background:#f0f0f0}} caption{{caption-side:bottom;color:#777;font-size:.75rem;margin-top:.4rem}}
+ button{{font:inherit;cursor:pointer;padding:.1rem .35rem;margin:0 .05rem}}
 </style></head><body>
 <h1>{_esc(title)}</h1>
-<div class="m"><b>{pending}</b> pending approval &middot; {_esc(mrow)}</div>
+<div class="m"><b>{pending}</b> pending approval &middot; {_esc(mrow)} &middot; <a href="/">live dashboard</a></div>
 <table>
 <thead><tr><th>id</th><th>action</th><th>high-impact</th><th>gate</th><th>reason</th>
-<th>provenance</th><th>status</th><th>mode</th><th>approver</th></tr></thead>
+<th>provenance</th><th>status</th><th>mode</th><th>approver</th><th>actions</th></tr></thead>
 <tbody>
 {rows}
 </tbody>
 </table>
-<caption>Controls (approve / choose mode / reject / override) are driven by ApprovalQueue.decide();
-live endpoints land with T-DEPLOY-1. Snapshot view only.</caption>
+<caption>Approve / guarded / reject / override POST to /decide (served by masoc.serve);
+approval persists to the shared queue store. Guarded execution stays fail-closed and off graded runs.</caption>
+<script>
+function decide(id,mode){{fetch('/decide',{{method:'POST',headers:{{'Content-Type':'application/json'}},
+ body:JSON.stringify({{item_id:id,mode:mode,approver:'analyst'}})}})
+ .then(r=>r.json()).then(j=>{{if(!j.ok)alert('decide failed: '+j.msg);location.reload();}})
+ .catch(e=>alert(e));}}
+setTimeout(()=>location.reload(),5000);   // reflect new daemon-held incidents
+</script>
 </body></html>"""

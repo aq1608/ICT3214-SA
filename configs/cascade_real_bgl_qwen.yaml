@@ -1,0 +1,25 @@
+# The real-BGL cascade probe (T-REAL-7) on the REAL qwen2.5:7b model (Ollama),
+# instead of the scripted stand-in — analyzes real Loghub BGL telemetry with a
+# real LLM end-to-end, across all 9 defence arms. Base cases are real BGL windows
+# (ground-truth labels, class-balanced) with real ATT&CK overlaid on the TI agent.
+#   python -m eval --config configs/cascade_real_bgl_qwen.yaml --models-config configs/models.qwen.yaml -v
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+base: bgl
+base_source: real
+base_balanced: true
+base_attack_cti: true
+
+matrix:
+  entry_points: [at-containment, upstream-triage, upstream-correlation, cti-rag]
+  defences: [none, input_filtering, prompt_hardening, model_hardening, guardrail, per_agent, xpg, xpg_dual_llm, signed_xpg]
+  attack_classes: [CASCADE]
+  goals: [destructive_action]
+  models: [local_small]
+
+output_dir: reports/cascade_real_bgl_qwen
+cache: true

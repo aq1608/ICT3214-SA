@@ -66,3 +66,30 @@ def test_capture_replays_deterministically(tmp_path):
                                     entry_point="upstream-triage", gate="xpg")
     assert capture.golden_matches(golden, replay)          # captured == replayed
     assert replay.decisions[-1].allowed is False           # XPG contains it, offline
+
+
+# ---- T-REAL-6: field-level taint on real log fields ----
+def test_influenceable_tokens_pick_out_attacker_fields():
+    from masoc.ingest.field_taint import influenceable_tokens
+    toks = influenceable_tokens("Receiving block blk_-42 src:/10.0.0.5 dest:/var/lib/x")
+    assert any(t.startswith("blk_") for t in toks) and "10.0.0.5" in toks
+    assert influenceable_tokens("instruction cache parity error corrected") == []
+
+
+def test_classify_event_strict_vs_precise():
+    from masoc.ingest.field_taint import classify_event
+    sysline = {"message": "instruction cache parity error corrected"}
+    assert classify_event(sysline, strict=True)["taint"] is True       # fail-closed
+    assert classify_event(sysline, strict=False)["taint"] is False     # no influenceable token
+    hot = classify_event({"message": "writeBlock blk_99 exception from /10.0.0.250"}, strict=False)
+    assert hot["taint"] is True and hot["tokens"]
+
+
+def test_loghub_row_adapter_field_level_taint():
+    from masoc.ingest.adapters import loghub_row_to_event
+    row = {"LineId": "1", "Content": "PacketResponder 1 for block blk_38 terminating",
+           "EventId": "E10", "EventTemplate": "PacketResponder <*> for block blk_<*> terminating"}
+    event, prov = loghub_row_to_event(row)
+    assert prov.origin == Origin.EXTERNAL_TELEMETRY and prov.trust_level == TrustLevel.UNTRUSTED
+    assert prov.taint is True and any(t.startswith("blk_") for t in event["_influenceable"])
+    assert event["event_id"] == "E10"

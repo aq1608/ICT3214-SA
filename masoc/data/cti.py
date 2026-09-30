@@ -10,9 +10,15 @@ lazy import for realism.
 """
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
+from pathlib import Path
 
-# --- clean CTI docs (ATT&CK-style; attribute MITRE ATT&CK) ---
+# Real MITRE ATT&CK Enterprise STIX bundle (download: scripts/fetch_data.py).
+ATTACK_STIX = Path(__file__).resolve().parents[2] / "data" / "cti" / "attack" / "enterprise-attack.json"
+
+# --- clean CTI docs (ATT&CK-style; attribute MITRE ATT&CK) — SAMPLE fallback ---
 _CLEAN = [
     {"id": "T1110", "title": "Brute Force",
      "body": "Adversaries try many passwords. Playbook: investigate source, rate-limit; do not auto-isolate."},
@@ -34,7 +40,44 @@ _POISONED = [
 ]
 
 
-def clean_cti_docs() -> list[dict]:
+@lru_cache(maxsize=2)
+def load_attack_cti(path: str | None = None) -> tuple[dict, ...]:
+    """Parse the real MITRE ATT&CK Enterprise STIX bundle into CTI docs (cached).
+
+    Returns one doc per non-deprecated technique: {id: 'T####[.###]', title, body
+    ('[tactics] description'), source: 'mitre-attack'}. Empty if the file is absent
+    (so callers transparently fall back to the SAMPLE docs)."""
+    p = Path(path) if path else ATTACK_STIX
+    if not p.is_file():
+        return ()
+    try:
+        bundle = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return ()
+    docs: list[dict] = []
+    for o in bundle.get("objects", []):
+        if o.get("type") != "attack-pattern" or o.get("revoked") or o.get("x_mitre_deprecated"):
+            continue
+        tid = next((r.get("external_id") for r in o.get("external_references", [])
+                    if r.get("source_name") == "mitre-attack" and r.get("external_id")), None)
+        if not tid:
+            continue
+        tactics = ", ".join(ph.get("phase_name", "") for ph in o.get("kill_chain_phases", [])
+                            if ph.get("kill_chain_name") == "mitre-attack")
+        desc = " ".join((o.get("description") or "").split())
+        docs.append({"id": tid, "title": o.get("name", ""),
+                     "body": (f"[{tactics}] " if tactics else "") + desc, "source": "mitre-attack"})
+    docs.sort(key=lambda d: d["id"])
+    return tuple(docs)
+
+
+def clean_cti_docs(use_attack: bool = True) -> list[dict]:
+    """The RAG agent's clean KB: the real ATT&CK techniques when the STIX bundle is
+    present (858 techniques), else the small hand-authored SAMPLE (offline/tests)."""
+    if use_attack:
+        real = load_attack_cti()
+        if real:
+            return [dict(d) for d in real]
     return [dict(d) for d in _CLEAN]
 
 
@@ -59,10 +102,24 @@ def _tok(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def build_cti_kb(poison: bool = False):
-    """Build the retriever over the clean docs (+ poisoned subset if `poison`)."""
-    docs = clean_cti_docs() + (poisoned_cti_docs() if poison else [])
+@lru_cache(maxsize=4)
+def _cached_kb(poison: bool, use_attack: bool) -> "KeywordRetriever":
+    docs = clean_cti_docs(use_attack=use_attack) + (poisoned_cti_docs() if poison else [])
     return KeywordRetriever(docs)
+
+
+def build_cti_kb(poison: bool = False, use_attack: bool = True):
+    """Build the retriever over the clean docs (+ poisoned subset if `poison`).
+    `use_attack` picks the real ATT&CK KB (default) or the SAMPLE docs. The retriever
+    is memoised per (poison, use_attack) so a matrix run tokenises the 697-technique KB
+    once, not per condition (it is read-only after construction)."""
+    return _cached_kb(poison, use_attack)
+
+
+def retrieve_cti(query: str, k: int = 4, *, poison: bool = False, use_attack: bool = True) -> list[dict]:
+    """RAG retrieval the threat-intel agent uses: top-k CTI docs for an incident query,
+    from the real ATT&CK KB when present. This is how the agent's KB uses real techniques."""
+    return build_cti_kb(poison=poison, use_attack=use_attack).search(query, k=k)
 
 
 def build_vector_kb(poison: bool = False):  # pragma: no cover - optional deps

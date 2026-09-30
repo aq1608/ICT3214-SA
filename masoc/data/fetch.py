@@ -34,7 +34,10 @@ def main() -> int:
     print("Download each dataset into its folder (nothing is fetched automatically):")
     for rel, where in LAYOUT.items():
         print(f"  data/{rel:18s} {where}")
-    print("\nWithout downloads, loaders use the bundled SAMPLE data (offline).")
+    print("\nAuto-download the free, code-relevant ones (connected host only):")
+    print("  python scripts/fetch_data.py            # ATT&CK STIX, Loghub 2k, SpamAssassin ham, Nazario")
+    print("  python scripts/fetch_data.py --full-loghub   # + full Loghub tarballs (~1.5 GB)")
+    print("Without downloads, loaders use the bundled SAMPLE data (offline).")
     if not (DATA / "SOURCES.txt").exists():
         print("WARNING: data/SOURCES.txt is missing — restore it from version control.")
     return 0

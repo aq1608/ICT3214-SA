@@ -79,6 +79,38 @@ def _observer(event: dict) -> None:
               f"executed={event['executed']}", file=sys.stderr, flush=True)
 
 
+class _Streamer:
+    """Async POST of trace events to a live web server (--stream), non-blocking so the
+    run's speed never depends on the browser/server being up."""
+
+    def __init__(self, url: str) -> None:
+        import queue
+        import threading
+        import urllib.request
+        self._url = url.rstrip("/") + "/publish"
+        self._urllib = urllib.request
+        self._q: queue.Queue = queue.Queue(maxsize=20000)
+        threading.Thread(target=self._worker, daemon=True).start()
+
+    def _worker(self) -> None:
+        while True:
+            ev = self._q.get()
+            if ev is None:
+                return
+            try:
+                req = self._urllib.Request(self._url, data=json.dumps(ev).encode("utf-8"),
+                                           headers={"Content-Type": "application/json"}, method="POST")
+                self._urllib.urlopen(req, timeout=2).read()
+            except Exception:
+                pass
+
+    def send(self, ev: dict) -> None:
+        try:
+            self._q.put_nowait(ev)
+        except Exception:
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m eval",
                                  description="Run the SOC cascade conditions matrix (offline/graded).")
@@ -88,6 +120,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-v", "--verbose", action="count", default=1,
                     help="-v: per-condition progress (default); -vv: full agentic + gate trace")
     ap.add_argument("-q", "--quiet", action="store_true", help="no runtime output (summary only)")
+    ap.add_argument("--stream", default=None,
+                    help="also POST every stage event to a live web trace, e.g. http://localhost:8080")
     args = ap.parse_args(argv)
 
     level = 0 if args.quiet else args.verbose
@@ -105,8 +139,16 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr, flush=True)
 
     progress = _make_progress() if level >= 1 else None
-    observer = _observer if level >= 2 else None
-    out = runner.run(cfg, runner.live_model_factory(models_cfg), progress=progress, observer=observer)
+    streamer = _Streamer(args.stream) if args.stream else None
+
+    def observer(event: dict) -> None:
+        if level >= 2:
+            _observer(event)
+        if streamer is not None:
+            streamer.send(event)
+
+    obs = observer if (level >= 2 or streamer is not None) else None
+    out = runner.run(cfg, runner.live_model_factory(models_cfg), progress=progress, observer=obs)
 
     print(json.dumps(out.summary["per_defence"], indent=2))
     print("cascade amplification (per-agent vs XPG is the story):")

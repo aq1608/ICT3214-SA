@@ -55,6 +55,28 @@ def compare(**kw):
     return compare_detection(**kw)
 
 
+# ---- T-REAL-4: baselines on the REAL Loghub split ----
+def test_real_dataset_builds_from_real_bgl_with_labels():
+    from masoc.ml.dataset import build_real_log_dataset
+    ds = build_real_log_dataset(kind="bgl", seed=0)
+    if ds is None:
+        pytest.skip("real BGL structured log not downloaded")
+    assert ds.n_keys > 1 and set(ds.y_train) | set(ds.y_test) == {0, 1}
+    # keys are the real Drain EventIds (E1, E2, …), not the masked sample templates
+    assert any(k.startswith("E") and k[1:].isdigit() for k in ds.vocab)
+
+
+def test_compare_on_real_split_tags_substrate():
+    pytest.importorskip("sklearn")
+    from masoc.ml import compare_detection
+    from masoc.ml.dataset import build_real_log_dataset
+    if build_real_log_dataset(kind="bgl", seed=0) is None:
+        pytest.skip("real BGL structured log not downloaded")
+    rows = compare_detection(seed=0, include_deep=False, real_kind="bgl")
+    assert rows and all(r["substrate"] == "loghub-real:bgl" for r in rows)
+    assert {"logistic_regression", "random_forest", "gradient_boosting"} <= {r["model"] for r in rows}
+
+
 def test_deeplog_lstm_trains_and_reports(tmp_path):
     pytest.importorskip("torch")
     pytest.importorskip("sklearn")

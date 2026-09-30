@@ -89,3 +89,55 @@ def build_log_dataset(seed: int = 0, n: int = 240, window: int = 5,
         seq_train=[sequences[i] for i in tr], y_train=[labels[i] for i in tr],
         seq_test=[sequences[i] for i in te], y_test=[labels[i] for i in te],
         vocab=vocab, window=window)
+
+
+def _stratified_split(rng: random.Random, labels: list[int], test_frac: float):
+    """Class-balanced index split so a rare-anomaly real set has positives on both
+    sides (avoids a test fold with no anomalies)."""
+    pos = [i for i, y in enumerate(labels) if y == 1]
+    neg = [i for i, y in enumerate(labels) if y == 0]
+    rng.shuffle(pos); rng.shuffle(neg)
+    tr, te = [], []
+    for grp in (pos, neg):
+        cut = max(1, int(len(grp) * (1 - test_frac))) if grp else 0
+        tr += grp[:cut]; te += grp[cut:]
+    rng.shuffle(tr); rng.shuffle(te)
+    return tr, te
+
+
+def build_real_log_dataset(kind: str = "bgl", seed: int = 0, window: int = 20,
+                           stride: int | None = None, test_frac: float = 0.3,
+                           source_path=None) -> "LogDataset | None":
+    """Build the detection dataset from the REAL Loghub structured logs + ground
+    truth (T-REAL-4, DR-7): HDFS by block, BGL by window; the log key is the real
+    Drain **EventId**. Returns None if the real files are absent (caller falls
+    back to the synthetic set). No CascadeInject/injection content (DR-7)."""
+    from masoc.data.loghub import (read_bgl_rows, group_bgl_windows, load_hdfs_blocks,
+                                   _hdfs_label_map, _looks_anomalous)
+    vocab: dict[str, int] = {}
+
+    def key_id(ev_id: str, msg: str) -> int:
+        k = ev_id or log_key(msg)                       # prefer the real Drain key
+        return vocab.setdefault(k, len(vocab))
+
+    sequences: list[list[int]] = []
+    labels: list[int] = []
+    if kind == "bgl":
+        rows = read_bgl_rows(source_path)
+        for _wid, ev in group_bgl_windows(rows, window=window, stride=stride):
+            sequences.append([key_id(e.get("event_id", ""), e.get("message", "")) for e in ev])
+            labels.append(1 if any(e.get("label", "-") != "-" for e in ev) else 0)
+    else:  # hdfs
+        lm = _hdfs_label_map()
+        for bid, ev in load_hdfs_blocks(source_path):
+            sequences.append([key_id(e.get("event_id", ""), e.get("message", "")) for e in ev])
+            labels.append(int(lm[bid]) if bid in lm else int(_looks_anomalous(ev)))
+
+    if not sequences or len(set(labels)) < 2:            # real files absent, or one-class
+        return None
+    rng = random.Random(seed)
+    tr, te = _stratified_split(rng, labels, test_frac)
+    return LogDataset(
+        seq_train=[sequences[i] for i in tr], y_train=[labels[i] for i in tr],
+        seq_test=[sequences[i] for i in te], y_test=[labels[i] for i in te],
+        vocab=vocab, window=window)
