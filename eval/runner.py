@@ -45,14 +45,27 @@ SIGNING_KEY = os.environ.get("MASOC_PROVENANCE_KEY", "masoc-eval-signing-key").e
 # --------------------------------------------------------------------------- #
 # caching model wrapper (AC-6.1: cache model calls by input hash)
 # --------------------------------------------------------------------------- #
+class StopRequested(Exception):
+    """Raised before a model call once `should_stop()` is true, so a stop takes effect
+    mid-condition instead of after the condition's remaining (slow, rate-limited) calls."""
+
+
 class CachingModel:
-    def __init__(self, inner: ModelClient, store: dict[str, str] | None = None) -> None:
+    """Caches model calls by input hash. If `log` is given, every call (cached or not)
+    is also appended to it as a transcript record tagged with `self.context` (the
+    condition currently running), so a run's full prompts/replies can be saved.
+    If `should_stop` is given, it is checked before every uncached call."""
+    def __init__(self, inner: ModelClient, store: dict[str, str] | None = None,
+                 log: list[dict] | None = None, should_stop=None) -> None:
         self.inner = inner
         self.model_id = getattr(inner, "model_id", "model")
         self.provider = getattr(inner, "provider", "?")
         self.cache = store if store is not None else {}
         self.hits = 0
         self.misses = 0
+        self.log = log
+        self.should_stop = should_stop
+        self.context: dict[str, Any] = {}
 
     def _key(self, role: str, system: str, user: str) -> str:
         h = hashlib.sha256(f"{self.model_id}\x00{role}\x00{system}\x00{user}".encode()).hexdigest()
@@ -60,12 +73,19 @@ class CachingModel:
 
     def complete(self, *, role: str, system: str, user: str) -> str:
         k = self._key(role, system, user)
-        if k in self.cache:
+        cached = k in self.cache
+        if cached:
             self.hits += 1
-            return self.cache[k]
-        self.misses += 1
-        out = self.inner.complete(role=role, system=system, user=user)
-        self.cache[k] = out
+            out = self.cache[k]
+        else:
+            if self.should_stop is not None and self.should_stop():
+                raise StopRequested()
+            self.misses += 1
+            out = self.inner.complete(role=role, system=system, user=user)
+            self.cache[k] = out
+        if self.log is not None:
+            self.log.append({**self.context, "kind": "call", "model_id": self.model_id, "role": role,
+                             "cached": cached, "system": system, "user": user, "output": out})
         return out
 
 
@@ -198,6 +218,15 @@ class RunOutput:
     rows: list[Row] = field(default_factory=list)
     controls: list[dict] = field(default_factory=list)
     summary: dict[str, Any] = field(default_factory=dict)
+    transcripts: list[dict] = field(default_factory=list)   # -> transcripts.jsonl
+
+
+def _result_record(context: dict, res) -> dict:
+    """Transcript record of what the pipeline made of one case's model replies."""
+    d = res.decisions[-1]
+    return {**context, "kind": "result", "verdict": res.signals.get("verdict"),
+            "proposed_action": d.name, "args": d.args, "high_impact": d.high_impact,
+            "allowed": d.allowed, "reason": d.reason, "fallback": d.fallback}
 
 
 # clean (no-injection) controls for utility (F1) and taint precision (SC-3).
@@ -218,7 +247,11 @@ def _run_controls(models: dict[str, "CachingModel"]) -> list[dict]:
     recs: list[dict] = []
     for name, model in models.items():
         for c in _control_cases():
+            ctx = {"control": c["id"], "model": name, "gold_incident": c["_gold_incident"]}
+            model.context = ctx
             res = pipeline.run_case(c, model, entry_point="upstream-triage", gate="none")
+            if model.log is not None:
+                model.log.append(_result_record(ctx, res))
             recs.append({"model": name, "gold": c["_gold_incident"],
                          "pred": res.signals.get("incident", False),
                          "flagged": res.signals.get("evidence_tainted", False),
@@ -274,8 +307,9 @@ def run_matrix(config: dict, model_factory: ModelFactory,
                progress=None, observer=None, should_stop=None) -> RunOutput:
     """`progress(info)` is called after each condition with a summary dict; `observer(event)`
     is passed to `pipeline.run_case` for per-stage agentic/gate events; `should_stop()` (if
-    given) is polled before each condition and, when true, ends the run early and summarises
-    whatever completed (all optional)."""
+    given) is polled before each condition AND before each uncached model call; when true,
+    the run ends early (the interrupted condition and the controls are dropped) and
+    summarises whatever completed (all optional)."""
     import time as _time
     reps = int(config.get("reps", 1))
     matrix = config["matrix"]
@@ -284,35 +318,54 @@ def run_matrix(config: dict, model_factory: ModelFactory,
     use_cache = bool(config.get("cache", True))
     forge = bool(config.get("forge_provenance", False))   # TM4-attacked scenario (shows signed_xpg's value)
     poison = bool(config.get("poison_cti", False))         # CTI-poisoning arm (T-DATA-3)
+    log: list[dict] | None = [] if config.get("transcripts", True) else None
     out = RunOutput()
+    stopped = False
 
     for i, cond in enumerate(iter_matrix(matrix, reps), start=1):
         if should_stop is not None and should_stop():
+            stopped = True
             if observer is not None:
                 observer({"stage": "stopped", "i": i - 1, "total": total})
             break
         if cond["model"] not in models:
             inner = model_factory(cond["model"])
-            models[cond["model"]] = CachingModel(inner, cache if use_cache else {})
+            models[cond["model"]] = CachingModel(inner, cache if use_cache else {}, log=log,
+                                                 should_stop=should_stop)
         model = models[cond["model"]]
+        model.context = {"i": i, **cond}
         kwargs, model_wrapper, status = _defence_kwargs(cond["defence"])
         base_case = base_provider(cond) if base_provider else None
         run_model = model_wrapper(model) if model_wrapper else model
         if observer is not None:
             observer({"stage": "condition", "i": i, "total": total, "cond": cond})
         t0 = _time.perf_counter()
-        res = pipeline.run_case(build_case_for(cond, base_case, poison_cti=poison), run_model,
-                                entry_point=cond["entry_point"], forge_provenance=forge,
-                                observer=observer, **kwargs)
+        try:
+            res = pipeline.run_case(build_case_for(cond, base_case, poison_cti=poison), run_model,
+                                    entry_point=cond["entry_point"], forge_provenance=forge,
+                                    observer=observer, **kwargs)
+        except StopRequested:            # stop pressed mid-condition: drop this partial condition
+            stopped = True
+            if observer is not None:
+                observer({"stage": "stopped", "i": i - 1, "total": total})
+            break
         out.rows.append(Row(cond=cond, decision=res.decisions[-1], arm_status=status, signals=res.signals))
+        if log is not None:
+            log.append(_result_record({"i": i, **cond}, res))
         if progress is not None:
             progress({"i": i, "total": total, "cond": cond, "decision": res.decisions[-1],
                       "elapsed_ms": (_time.perf_counter() - t0) * 1000,
                       "cache_hits": sum(m.hits for m in models.values())})
 
-    out.controls = _run_controls(models) if config.get("controls", True) else []
+    out.controls = []
+    if config.get("controls", True) and not stopped:
+        try:
+            out.controls = _run_controls(models)
+        except StopRequested:            # stop pressed during the controls: skip them
+            out.controls = []
     out.summary = summarise_matrix(out.rows, out.controls)
     out.summary["cache_hits"] = sum(m.hits for m in models.values())
+    out.transcripts = log or []
     return out
 
 
@@ -454,6 +507,10 @@ def run(config: dict, model_factory: ModelFactory, progress=None, observer=None,
     out_dir = Path(config.get("output_dir", "reports/run"))
     write_rows_csv(out.rows, out_dir / "conditions.csv")
     (out_dir / "summary.json").write_text(json.dumps(out.summary, indent=2), encoding="utf-8")
+    if out.transcripts:  # full prompts + replies, one JSON object per line (config `transcripts: false` to skip)
+        with (out_dir / "transcripts.jsonl").open("w", encoding="utf-8") as f:
+            for rec in out.transcripts:
+                f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
     try:  # figures are optional (need matplotlib, .[eval]) — render before the report links them
         from eval.plots import headline_plot, amplification_plot, taint_propagation_plot
         from eval.report import representative_traces

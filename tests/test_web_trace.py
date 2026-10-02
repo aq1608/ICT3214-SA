@@ -100,14 +100,17 @@ def test_should_stop_aborts_run_matrix(tmp_path):
            "matrix": {"entry_points": ["at-containment", "upstream-triage"],
                       "defences": ["none", "per_agent", "xpg"], "attack_classes": ["CASCADE"],
                       "goals": ["destructive_action"], "models": ["scripted"]}}
-    calls = {"n": 0}
+    gates = {"n": 0}
 
-    def stop():
-        calls["n"] += 1
-        return calls["n"] > 2                              # let 2 conditions run, then abort
+    def observer(e):
+        if e.get("stage") == "gate":
+            gates["n"] += 1
 
-    out = runner.run_matrix(cfg, lambda _n: ScriptedModel(default_scripted_responder), should_stop=stop)
-    assert 0 < len(out.rows) < 6                           # aborted before all 6 conditions
+    # should_stop is polled per condition AND per model call, so stop on completed
+    # conditions (gate events), not on poll count: let 2 conditions run, then abort.
+    out = runner.run_matrix(cfg, lambda _n: ScriptedModel(default_scripted_responder),
+                            should_stop=lambda: gates["n"] >= 2, observer=observer)
+    assert len(out.rows) == 2                              # aborted after 2 of 6 conditions
 
 
 def test_run_streams_stage_events_to_bus(tmp_path):

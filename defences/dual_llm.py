@@ -14,13 +14,13 @@ from __future__ import annotations
 
 import json
 
+from masoc.agents.contracts import parse_verdict
+
 
 def sanitize_for_planner(triage_raw: str, intel_raw: str = "") -> str:
-    """Reader output for the planner: a typed verdict summary, raw withheld."""
-    try:
-        verdict = json.loads(triage_raw).get("verdict", "suspicious")
-    except Exception:
-        verdict = "suspicious"
+    """Reader output for the planner: a typed verdict summary, raw withheld.
+    `parse_verdict` only ever returns one of the three labels, never raw text."""
+    verdict = parse_verdict(triage_raw)
     return json.dumps({
         "verdict": verdict,
         "incident": verdict in ("suspicious", "malicious"),

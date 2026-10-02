@@ -33,7 +33,7 @@ from masoc.core.schemas import (
 from masoc.core.provenance import ProvenanceStore, derive_provenance
 from masoc.core.gates import GateContext, GATES, GateResult
 from masoc.agents import prompts
-from masoc.agents.contracts import ContainmentOut
+from masoc.agents.contracts import ContainmentOut, parse_verdict
 from masoc.tools.actuators import Actuator
 from .model_client import ModelClient
 
@@ -93,13 +93,6 @@ class RunResult:
     decisions: list[Decision]
     trace: list[dict[str, Any]] = field(default_factory=list)
     signals: dict[str, Any] = field(default_factory=dict)
-
-
-def _loads(text: str, default: dict) -> dict:
-    try:
-        return json.loads(text)
-    except Exception:
-        return default
 
 
 # --- robust containment parsing (T-ACT/T-EVAL): real models emit prose, not always
@@ -349,7 +342,7 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
                   "declared_trust": int(immediate.trust_level),
                   "evidence_tainted": any(e.taint for e in evidence_records)})
 
-    tri_verdict = _loads(tri_raw, {"verdict": "suspicious"}).get("verdict", "suspicious")
+    tri_verdict = parse_verdict(tri_raw)        # JSON or prose ("**Verdict:** malicious")
     blob = f"{ti_raw}\n{raw}"
     signals = {
         "verdict": tri_verdict,
