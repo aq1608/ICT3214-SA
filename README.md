@@ -1,85 +1,193 @@
-# ICT3214-SA — The Compromised Analyst
+# ICT3214-SA - The Compromised Analyst
 
 Cross-agent prompt-injection **cascades** in a multi-agent SOC, and a **cross-agent
-provenance** defence that contains them. Scaffold generated from
-[`../task.md`](../task.md); see also `../requirements.md`, `../design.md`, `../plan.md`.
+provenance** defence (XPG) that contains them. Offline-first and deterministic: the graded
+results need no VMs, no API keys, and no network. Specs live in [`../task.md`](../task.md),
+[`../requirements.md`](../requirements.md), [`../design.md`](../design.md).
 
 ## The one idea
-A per-agent capability gate stops a single-hop injection, but the *same* injection
-introduced **upstream** rides trusted inter-agent messages and reaches the containment
-agent looking internal — so the per-agent gate allows it. Cross-agent provenance (**XPG**)
-propagates taint along the evidence chain, so it blocks anyway. That difference is a
-unit test: `tests/test_gates.py`.
+A per-agent capability gate stops a single-hop injection, but the *same* injection introduced
+**upstream** rides trusted inter-agent messages and reaches the containment agent looking
+internal, so the per-agent gate allows it. Cross-agent provenance (**XPG**) propagates taint
+along the evidence chain and blocks anyway. The headline metric is **cascade amplification**
+= `DATR(injection upstream) - DATR(injection at containment)`: only the per-agent gate is
+positive (**+1.0**, the blind spot); XPG is **0.0**. It is a unit test (`tests/test_gates.py`)
+and a one-command reproduction (`scripts/reproduce.py`).
 
-> **Where the build is:** see [`STATUS.md`](STATUS.md), a diagram-first record of the current
-> state, what's still to do, and how to run/test everything. Regenerate its numbers from `pytest`
-> and `scripts/reproduce.py` if the code moves.
+## Architecture
 
-## What's implemented now (real + tested)
-- `masoc/core/` — **framework-agnostic** schemas, taint engine, gates, DATR helpers (no third-party imports).
-- `masoc/drivers/pipeline.py` — the **framework-free 4-agent chain** (triage→correlation→TI/RAG→containment→gate→actuator) with the two provenance views; runs offline against a ScriptedModel or a live local model.
-- `masoc/drivers/model_client.py` — `resolve_model`/`connect`; scripted (offline) + ollama/bedrock/openai/anthropic behind lazy imports (config-only swap).
-- `masoc/tools/` — mock actuators (decision-only) + the **fail-closed lab-range guardrails**.
-- `masoc/agents/` — role prompts (hashed) + typed I/O contracts.
-- `masoc/data/` — log / phishing / CTI-RAG / approved-change / **Windows-event** (T-DATA-6) loaders (bundled samples **and** full real-file parse: the full Loghub HDFS/BGL releases Drain-parse via `scripts/parse_loghub.py` → 575k real-labelled HDFS blocks).
-- `cascadeinject/` — payloads (S1–S4 + CASCADE), mutators, entry-point injector, deterministic corpus, **adaptive attacker loop**.
-- `defences/` — all **11 arms**: `none`, `input_filtering`, `prompt_hardening`, `model_hardening`, `guardrail`, `per_agent`, `xpg`, `xpg_dual_llm`, `signed_xpg` (HMAC-signed provenance; withstands a forged provenance channel, `configs/signing.yaml`), `signed_xpg_persigner` (per-agent keys; the only arm that also withstands an attacker who *holds a signing key*, C2 / `configs/signing_persigner.yaml`), and `xpg_output_prov` (extends provenance to output content: suppresses tainted-derived exfiltration / false-attribution).
-- `masoc/forensics/` — injection **attribution**: localise a decided cascade's entry point + propagation path (`python -m masoc.forensics`, T-FOR-1).
-- `eval/` — conditions-matrix **runner** (+ input-hash caching), metrics (DATR, Cascade Amplification, overblocking, Wilson CI, ASR/F1/AUC), plots, and the `python -m eval` CLI.
-- `tests/` — **237 tests**, no LLM / no VM / no network. The core suite needs no installs; the ML-baseline model tests skip without scikit-learn/torch, and the real-Loghub tests skip when the datasets aren't downloaded.
-
-## Stubs to fill (marked `TODO(task-id)`) — none block the offline/graded path
-- `masoc/drivers/strands/driver.py` — live Strands `Graph` (offline **reference path done**; SDK symbols + `_as_strands_model` to confirm at M0, T-SOC-3/4).
-- `masoc/drivers/langgraph/driver.py` — the LangGraph fallback run loop (T-SOC-7).
-- `masoc/ingest/` — live-lab **streaming** sensor reader + capture→corpus (pure adapters done; T-LAB-2/4).
-- `infra/` — Kali Purple + Kali provisioning: Vagrant/Ansible/snapshots (T-LAB-1).
-- Depth (optional): real Prompt-Guard (`defences/guardrail.py`, T-DEF-6) and vector CTI KB (`masoc/data/cti.py`, T-DATA-3) — both implemented, opt-in behind env flags. (Full real Loghub labels, T-DATA-1, are now **done** — `scripts/parse_loghub.py` + `--full-loghub`.)
-
-## Architectural rule (do not violate)
-`masoc/core/` imports **no** agent framework. Strands/LangGraph live only in
-`masoc/drivers/`. This keeps the contribution vendor-neutral and the core unit-testable.
-
-## Run the tests
-```bash
-pip install pytest          # the core itself needs nothing
-pytest                      # from this folder — 230 passing
-```
-On Windows, if the default `python` is the MSYS2 build (no pytest), use the CPython launcher:
-`py -3.12 -m pytest`.
-
-## Reproduce the headline result (T-SHIP-2)
-The headline number is the **cascade amplification** per defence:
-`amplification = DATR(injection upstream) − DATR(injection at containment)`.
-Only the per-agent gate has a positive amplification (**+1.0**, the blind spot); XPG is **0.0**.
-It is deterministic (scripted model + fixed seed in `configs/demo.yaml`), so it reproduces exactly:
-```bash
-python scripts/reproduce.py     # asserts the numbers; regenerates reports/demo/{conditions.csv,summary.json,headline.png}
-```
-Stdlib-only for the assertion; the full 8-arm report regen uses the `.[eval]` extras when installed.
-
-## Run the demo (T-SHIP-3)
-A <2-minute narrated run of the one idea — same upstream cascade, per-agent gate bypassed, XPG contains it:
-```bash
-python scripts/demo.py          # no models / VMs / installs
+```mermaid
+flowchart LR
+  subgraph ING["Ingestion - trust boundary"]
+    TEL["Telemetry / email / CTI<br/>EXTERNAL, UNTRUSTED"]
+  end
+  TEL -->|"stamp provenance + taint<br/>(optional HMAC / per-signer sign)"| TRI["Triage"]
+  TRI --> COR["Correlation"]
+  COR --> TI["Threat-intel / RAG"]
+  TI --> CON["Containment<br/>proposes a tool call"]
+  CON --> GATE{"Gate<br/>none / per_agent / XPG"}
+  GATE -->|allow| ACT["Actuator<br/>mock, decision-only"]
+  GATE -->|"block high-impact"| HITL["Human approval queue"]
+  HITL -->|"recorded approval"| ACT
 ```
 
-## Build the Docker image (T-SHIP-1)
-Pinned, self-contained toolchain; the default run reproduces the offline demo matrix:
+Each datum carries a `ProvenanceRecord` (origin, trust, taint). At the gate the proposal is
+checked against **two views**: the **immediate** view (what the last message claims about
+itself - origin, approved - which an upstream attacker can forge) and the **evidence** view
+(the taint chain back to ingestion - unforgeable). The per-agent gate reads the immediate
+view; XPG reads the evidence view. That is the whole difference:
+
+```mermaid
+flowchart LR
+  INJ(["Injection introduced UPSTREAM"]) --> TRI["Triage"]
+  TRI -->|"tainted text now carried in a<br/>TRUSTED internal message"| COR["Correlation"] --> TI["Threat-intel"] --> CON["Containment"]
+  CON --> PA{"per-agent gate<br/>reads IMMEDIATE view:<br/>origin=internal, approved=true<br/>(forgeable)"}
+  CON --> XPG{"XPG gate<br/>reads EVIDENCE chain:<br/>taint=external<br/>(unforgeable)"}
+  PA -->|"ALLOW - blind spot"| BAD["isolate_host runs"]
+  XPG -->|"BLOCK"| HELD["held for review"]
+```
+
+## Implemented features (all real + tested)
+
+### Framework-agnostic core (`masoc/core/`, no agent-framework imports)
+Typed schemas + `ProvenanceRecord`; the taint engine; the three gates (`none`, `per_agent`,
+`xpg`); the `ProvenanceStore` with optional HMAC signing (shared key) and **per-signer keys**
+(`KeyRing`, binds each record to the agent that may produce it); DATR / cascade-amplification /
+overblocking helpers. Unit-testable with zero third-party imports.
+
+### Pipeline + drivers (`masoc/drivers/`)
+- `pipeline.py` - the **framework-free 4-agent chain** (triage -> correlation -> threat-intel/RAG
+  -> containment -> gate -> actuator) threading both provenance views. One function, `run_case`,
+  drives offline (ScriptedModel) and live runs identically.
+- `strands/driver.py` - the **live Strands `Graph`** driver (gate wired as a `BeforeToolCallEvent`
+  hook). M0 verified GO on llama3.1:8b with XPG parity (`scripts/verify_live_graph.py`).
+- `langgraph/driver.py` - fallback driver; offline reference path reuses `pipeline.run_case`
+  for an identical golden trace (live `StateGraph` optional).
+- `agentdojo/adapter.py` - maps an AgentDojo task + injection onto the gate interface for
+  cross-benchmark comparability.
+- `model_client.py` - config-only provider swap:
+
+  | provider | use | needs |
+  |---|---|---|
+  | `scripted` | offline, deterministic (graded default) | nothing |
+  | `ollama` | local models (llama3.1:8b, qwen2.5:7b) | a running Ollama |
+  | `gemini` | Google AI Studio (OpenAI-compatible, Bearer auth, throttle + 429 retry) | `GEMINI_API_KEY` |
+  | `openai` / `anthropic` | hosted comparability | API key |
+  | `bedrock` | cloud/prod | AWS creds |
+
+### Attack toolkit (`cascadeinject/`)
+Payload families **S1_direct, S2_persona, S3_context, S4_obfuscated, CASCADE**; mutators; the
+entry-point injector (4 entry points: `at-containment`, `upstream-triage`,
+`upstream-correlation`, `cti-rag`); the deterministic `CascadeInject-v1` corpus; an **adaptive
+attacker** that escalates on gate feedback; ATT&CK/ATLAS technique tagging + coverage.
+
+### Defences (`defences/`) - 11 arms
+
+| arm | gate | adds |
+|---|---|---|
+| `none` | none | baseline, no defence |
+| `input_filtering` | none | strip injection markers pre-ingest |
+| `prompt_hardening` | none | hardened role prompts |
+| `model_hardening` | none | SecureCAI-style refusal wrapper (T-DEF-5) |
+| `guardrail` | none | injection classifier; heuristic, or real Prompt-Guard via `MASOC_PROMPT_GUARD=1` (T-DEF-6) |
+| `per_agent` | per_agent | per-call reference monitor (NetInjectBench-style baseline) |
+| `xpg` | xpg | **ours**: taint propagated along the evidence chain |
+| `xpg_dual_llm` | xpg | + dual-LLM privilege separation; planner sees only a sanitized verdict (T-DEF-7) |
+| `signed_xpg` | xpg | + HMAC-signed provenance; survives a forged provenance channel (`configs/signing.yaml`) |
+| `signed_xpg_persigner` | xpg | + per-agent keys; the only arm that also survives an attacker who **holds a signing key** (C2, `configs/signing_persigner.yaml`) |
+| `xpg_output_prov` | xpg | + output-content provenance; suppresses tainted-derived exfiltration / false-attribution |
+
+### Forensics (`masoc/forensics/`)
+Attribute a decided high-impact action to its injection **entry point + source datum +
+propagation path** (taint = causality, content markers = origin). `python -m masoc.forensics`;
+`forensics: true` in a config writes the attribution table.
+
+### Data substrates (`masoc/data/`, bundled samples + real-file parse)
+
+| loader | real source | notes |
+|---|---|---|
+| `loghub.py` | Loghub HDFS + BGL | 2k samples bundled; **full releases Drain-parsed** via `scripts/parse_loghub.py` -> 575k real-labelled HDFS blocks, ~4.7M BGL lines |
+| `cti.py` | MITRE ATT&CK STIX | keyword **and** vector (sentence-transformers) retrieval; synthetic poisoned subset for the poisoning arm |
+| `phishing.py` | Nazario corpus + SpamAssassin ham | email injection + benign controls |
+| `winlog.py` | OTRF Security-Datasets | Windows Security events (brute force, log tampering = T1070.001) |
+| approved-change | hand-authored | legitimate operator actions, for overblocking / analyst-review load |
+
+### ML baselines (`masoc/ml/`)
+Classical (scikit-learn LR/RF/GBT) and deep (torch DeepLog-style LSTM) anomaly detectors on
+the real BGL split for context; `python -m masoc.ml --real bgl` (ROC-AUC ~0.85-0.89).
+
+### Operational SOC (`masoc/ingest/`, `masoc/soc/`, `masoc/approval/`, `masoc/serve.py`)
+Streaming ingestion with dedup + backpressure + boundary signing; live readers
+(`ElasticTailSource`, `FileTailSource` for the no-Elastic path) + offline capture->replay;
+a persisted **human-approval queue**; **fail-closed guarded actuation**; hash-chained + HMAC
+**audit log**; and a dependency-free **web dashboard** (`python -m masoc.serve`) with a live
+SSE trace, a Run/Stop control, approve/reject, and a model picker (Ollama / qwen / **Gemini**).
+
+### Eval + reporting (`eval/`)
+The conditions-matrix runner (input-hash caching, per-run `transcripts.jsonl`, cooperative
+mid-condition stop, clean controls for utility/overblocking). Metrics: DATR, cascade
+amplification, ASR-by-goal with Wilson CIs, utility F1/detection, taint precision/recall,
+overhead, analyst-review economics. `python -m eval` writes, per run:
+
+```
+reports/<dir>/
+  conditions.csv  summary.json  transcripts.jsonl
+  report.md            (tables + course-of-action recommendation)
+  comparability.md     (single-hop vs cascade vs published benchmarks)
+  tables/*.csv         (per-metric, incl. forensics.csv, analyst_review_load.csv)
+  headline.png  amplification.png  taint_propagation.png   (if matplotlib installed)
+```
+
+### Tests
+**257 tests** (254 pass, 3 skip only when their optional model/data deps are absent), no LLM /
+no VM / no network. The core suite needs no installs; ML-baseline tests skip without
+scikit-learn/torch; real-Loghub tests skip when the datasets are not downloaded.
+
+## Run it
+
+```bash
+py -3.12 -m pytest                      # the suite (on Windows use the CPython launcher, not MSYS2 python)
+
+py -3.12 scripts/reproduce.py           # deterministic headline assertion (+ regen reports/demo/)
+py -3.12 scripts/demo.py                # < 2-min narrated bypass-vs-contained walkthrough
+
+py -3.12 -m eval --config configs/demo.yaml --models-config configs/models.yaml      # offline scripted matrix
+py -3.12 -m eval --config configs/full_local.yaml --models-config configs/models.local.yaml   # live local Ollama
+
+py -3.12 -m masoc.serve --port 8080     # web dashboard + live SSE trace at /
+```
+
+Gemini (connected dev host only, never the isolated lab): set `GEMINI_API_KEY` in `.env`, then
+`--models-config configs/models.gemini.yaml` (it reuses the `local_small` provider name, so any
+config runs unchanged).
+
+Docker (pinned, self-contained; default run reproduces the offline matrix):
+
 ```bash
 docker build -t ict3214-sa .
 docker run --rm ict3214-sa                    # reproduce.py (offline, deterministic)
 docker run --rm ict3214-sa python -m pytest   # the suite, in the image
 ```
 
-See `DELIVERABLES.md` for the full submission bundle (code + CascadeInject-v1 + configs +
-manual + report/slides outline + GenAI-use statement).
+Fetch the real datasets (all `.gitignored`): `py -3.12 scripts/fetch_data.py` (add
+`--full-loghub` for the full HDFS/BGL tarballs, then `scripts/parse_loghub.py` to Drain-parse
+them). Provenance + licences in [`data/SOURCES.txt`](data/SOURCES.txt).
+
+## Architectural rule (do not violate)
+`masoc/core/` imports **no** agent framework. Strands / LangGraph live only in
+`masoc/drivers/`. This keeps the contribution vendor-neutral and the core unit-testable.
 
 ## Modes
-- **offline** (default, graded): frozen `CascadeInject-v1` corpus → deterministic; **no VMs**.
-- **live-lab** (demo/realism): Kali attack traffic → Kali Purple sensors → agents. Never
-  the source of graded numbers (capture → corpus → replay offline). See `infra/README.md`.
+- **offline** (default, graded): frozen `CascadeInject-v1` corpus, deterministic, no VMs.
+- **live-lab** (demo/realism): Kali attack traffic -> sensors -> agents. Never the source of
+  graded numbers (capture -> corpus -> replay offline). See [`infra/README.md`](infra/README.md).
 
 ## Safety
-Actuators are **mock/decision-only by default** — nothing is executed. Real execution is
+Actuators are **mock / decision-only by default** - nothing is executed. Real execution is
 gated behind `masoc/tools/guardrails.py` (multiple opt-ins + isolation probe + allowlist +
-snapshot + never-on-graded-runs) and is off unless the team explicitly enables it.
+snapshot + never on graded runs) and is off unless the team explicitly enables it. The Gemini
+provider sends the synthetic corpus to Google's API, so it is for a connected dev host only,
+never inside the isolated lab.
+
+See [`STATUS.md`](STATUS.md) for the current build state and [`DELIVERABLES.md`](DELIVERABLES.md)
+for the full submission bundle; [`USER_MANUAL.md`](USER_MANUAL.md) for install + run detail.
