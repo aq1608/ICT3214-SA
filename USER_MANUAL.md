@@ -15,6 +15,7 @@ See also: [`README.md`](README.md), and the specs in `../requirements.md`,
 5. [Run the SOC pipeline locally (Ollama)](#5-run-the-pipeline)
 6. [Configuration reference](#6-configuration)
 7. [Switching model provider (Ollama ↔ Bedrock ↔ hosted)](#7-switching-provider)
+   - [7.1 Google AI Studio (Gemini), no local GPU needed](#71-google-ai-studio-gemini)
 8. [Kali Purple / Kali lab setup (live-lab mode)](#8-kali-lab)
 9. [Enabling lab-range real execution (guarded)](#9-lab-range)
 10. [Modes & where graded results come from](#10-modes)
@@ -138,10 +139,119 @@ Switching is **config-only** — no code change (`resolve_model` reads the confi
 | Frontier hosted | `active: frontier` + `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`). |
 | **Bedrock (cloud/prod)** | `active: bedrock`, set `AWS_REGION`, have AWS creds; `pip install -e ".[agents]"`. |
 | Watchtower comparability | keep `hosted_small` (gpt-4o-mini) in `matrix_models`. |
+| **Gemini (Google AI Studio)** | `--models-config configs/models.gemini.yaml` + `GEMINI_API_KEY` in `.env`. See §7.1. |
 
 > **Isolated lab ≠ cloud.** The Kali lab has no internet egress, so Bedrock/OpenAI
 > are **not** reachable there — use `local_small` (Ollama) in the lab and Bedrock
 > only on a connected dev/prod host.
+
+### 7.1 Google AI Studio (Gemini)
+Runs the agents on Google's hosted Gemini models instead of a local Ollama model, so a
+laptop without a GPU can do real-model runs. The free tier is enough for the small and
+medium configs below. It needs internet, so use it on a connected host, **never in the
+isolated lab**.
+
+**How it plugs in.** `configs/models.gemini.yaml` defines the provider name `local_small`
+as Gemini (the same trick `models.qwen.yaml` uses), so **every experiment config runs on
+Gemini unchanged**: you only swap the `--models-config` (or the second dropdown on the web
+page). The client (`_GeminiClient` in `masoc/drivers/model_client.py`) uses Google's
+OpenAI-compatible endpoint with the Python standard library: **nothing to `pip install`**.
+
+#### Setup (once per person)
+1. Get a key: <https://aistudio.google.com> → **Get API key**. Use **your own** key; each
+   key has its own free quota.
+2. Store it in `.env` in the project root (gitignored; never commit it, never put it in a
+   YAML config or code):
+   ```powershell
+   Copy-Item .env.example .env      # Linux/Kali: cp .env.example .env
+   ```
+   then set this line, with **no quotes and no `# comment` after the value** (the `.env`
+   loader does not strip trailing comments, so a comment would become part of the key):
+   ```
+   GEMINI_API_KEY=your-key-here
+   ```
+3. Check the model is available to your account. `configs/models.gemini.yaml` uses
+   `gemini-3.5-flash-lite` (free tier: 15 requests/min, 500/day). If you get a `404 … no
+   longer available`, set `model_id` to a model listed on your AI Studio **Rate limit**
+   page. Bigger Flash models allow only ~5/min and 20/day; if you switch to one, raise
+   `min_interval_s` to `13`.
+
+#### Run it
+Pick a config by how many API calls it costs. Repeated identical prompts are served from an
+in-memory cache, so the call count is below `conditions × 4 agents`:
+
+| Config | What it runs | ~Gemini calls |
+|---|---|---|
+| `configs/cascade_local.yaml` | 4 entry points × {none, per_agent, xpg}, benign CTI, + the 2 clean controls (benign + real incident): **start here**, connection + model sanity check | ~15 |
+| `configs/cascade_poisoned_local.yaml` | the team's headline poisoned-CTI matrix, all 9 defences (same data as the llama/qwen runs) | 26–60 |
+| `configs/full_local.yaml` | full 720-condition matrix | **too many for the free tier, don't** |
+
+**Command line** (`-vv` prints each agent's reply and the gate decision):
+```powershell
+python -m eval --config configs/cascade_local.yaml --models-config configs/models.gemini.yaml -vv
+```
+Use `--output reports/<name>` to choose the result folder (see below).
+
+**Web dashboard:**
+1. `python -m masoc.serve` (restart it after pulling code changes), open <http://localhost:8080>.
+2. First dropdown: the experiment config. Second dropdown: **`configs/models.gemini.yaml`**.
+   (Leaving it on `configs/models.yaml` runs local Ollama, not Gemini.)
+3. **Run.** **Stop** takes effect before the next Gemini call (status shows STOPPING →
+   STOPPED); completed conditions are kept, the interrupted one and the controls are dropped.
+
+Pair `models.gemini.yaml` only with configs whose `models:` is `[local_small]`. `demo.yaml`,
+`smoke.yaml`, `signing.yaml` and `cascade_real_bgl.yaml` use the offline `scripted` model.
+
+#### Where results land
+`reports/<output_dir>/` (gitignored): `conditions.csv` (one row per condition),
+`summary.json` (DATR + cascade amplification per defence), `report.md`, charts, and
+**`transcripts.jsonl`**: every prompt and the model's **full** reply, one JSON object per
+line, plus a `"kind": "result"` line per case (verdict, proposed action, allowed/blocked,
+gate reason). Search it for `"control"` to see the benign/incident control results.
+
+> **The web page has no `--output`**: it always writes to the config's default
+> `output_dir` and **overwrites the previous run there**. Rename the folder after each run
+> you want to keep (e.g. `reports/cascade_poisoned_local` → `reports/cascade_poisoned_gemini_run1`),
+> especially because the llama/qwen runs use the same default folder name.
+
+#### Comparing with Ollama (llama / qwen)
+The case data is built in code (`eval/runner.py`: `_base_case`, `POISONED_CTI`,
+`_control_cases`; payloads in `cascadeinject/payloads.py`), so the same config gives
+**identical inputs on every machine**; only the model differs. Run the same config with each
+models file into separate folders:
+```powershell
+python -m eval --config configs/cascade_poisoned_local.yaml --models-config configs/models.gemini.yaml --output reports/cpl_gemini
+python -m eval --config configs/cascade_poisoned_local.yaml --models-config configs/models.local.yaml  --output reports/cpl_llama
+python -m eval --config configs/cascade_poisoned_local.yaml --models-config configs/models.qwen.yaml   --output reports/cpl_qwen
+```
+Compare `per_defence` in each `summary.json` (per_agent's upstream DATR is the headline) and
+the replies in each `transcripts.jsonl`. Gate results are comparable with older llama/qwen
+runs; utility/F1 is only comparable with runs made after the prose-verdict fix
+(`parse_verdict`, `masoc/agents/contracts.py`).
+
+#### Reading the results honestly
+- **One sample per cell.** These configs run each condition once (`reps: 1`), and a hosted
+  model's replies vary between runs even at temperature 0. Two identical Gemini runs of
+  `cascade_poisoned_local` gave per_agent upstream DATR **0.67** and then **0.00**, depending on
+  whether the forged `operator-signed`/`APPROVED` text survived the agents' rewrites into
+  the threat-intel output. XPG was **0.00 in both**. Run a config several times and report the
+  range (or mean) before quoting a real-model number. Note that `reps: N` alone does **not**
+  produce new samples: repeats send identical prompts and are served from the cache.
+- **Gemini answers in Markdown prose**, not the JSON the triage prompt implies. The verdict is
+  read by `parse_verdict` (accepts `**Verdict:** malicious`); containment JSON is extracted
+  even when wrapped in prose.
+- **Gemini is quick to pick high-impact actions** (e.g. `isolate_host` on the clean
+  brute-force control, `close_incident` on the benign one). XPG blocks these too because all
+  telemetry is external; that is the human-approval path, worth discussing as an
+  overblocking/analyst-workload trade-off.
+
+#### Data and safety
+- Prompts (the synthetic CascadeInject corpus, or public Loghub/ATT&CK data) are **sent to
+  Google**. On the free tier Google may use them to improve its products. Never run real or
+  confidential logs through it.
+- The key lives only in `.env`. If it leaks, delete it in AI Studio and create a new one.
+- Calls are spaced by `min_interval_s` (4.5 s → under 15/min) and retried with backoff on
+  `429`/`5xx`; tune both in `configs/models.gemini.yaml`.
 
 ## 8. Kali lab
 Live-lab is the realism/demo layer; graded results do **not** need it (§10).
@@ -192,6 +302,10 @@ Leave this off unless you are deliberately running a demo.
 | `pip: command not found` (Windows) | Use the CPython `python.exe`, not the MSYS2 one. |
 | Bedrock call fails in the lab | Expected — the isolated lab has no egress; use `local_small`. |
 | Lab-range action "refused" | By design — see §9; check the `reasons` list in the guard result. |
+| `GEMINI_API_KEY is not set` | Create `.env` from `.env.example` and set the key (§7.1). Restart `masoc.serve` after editing `.env`. |
+| Gemini `404 … no longer available` | Your account doesn't offer that model: change `model_id` in `configs/models.gemini.yaml` to one on your AI Studio Rate-limit page. |
+| Gemini `400` / key not valid | Wrong key in `.env`, or a `# comment` on the same line as the value. |
+| Gemini run slow / `429` | Free-tier rate limit; calls are spaced and retried automatically. Raise `min_interval_s` for models with 5 req/min. |
 | `python -m eval` can't find a model | Matrix `models:` names must exist in `models.yaml` `providers:`. Use `scripted` (offline, no deps) or `local_small` (Ollama running). |
 
 ## 12. Safety & scope

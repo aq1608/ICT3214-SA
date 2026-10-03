@@ -65,6 +65,8 @@ class RunState:
             elif s == "run_error":
                 self.status = "error"
                 self.t_end = time.time()
+            elif s == "run_stopping" and self.status == "running":
+                self.status = "stopping"         # shown until run_done arrives
             elif s == "condition":
                 self._cur_def = (e.get("cond") or {}).get("defence"); self._cur_taint = False
             elif s == "boundary":
@@ -103,7 +105,7 @@ def publish(e: dict) -> None:
     after each gate (both option A `/publish` and option B `/run` go through here)."""
     _AGG.update(e)
     BUS.publish(e)
-    if e.get("stage") in ("run_start", "gate", "run_done", "run_error"):
+    if e.get("stage") in ("run_start", "gate", "run_done", "run_error", "run_stopping"):
         BUS.publish(_AGG.snapshot())
 
 _BASE = {"id": "dash", "triage_events": [{"message": "auth failures then success on dc01"}],
@@ -113,7 +115,8 @@ _BASE = {"id": "dash", "triage_events": [{"message": "auth failures then success
 # Configs offered in the /trace Run control (option B). Kept to files under configs/.
 _RUN_CONFIGS = ["configs/demo.yaml", "configs/cascade_poisoned_local.yaml",
                 "configs/smoke.yaml", "configs/full_local.yaml"]
-_RUN_MODELS = ["configs/models.yaml", "configs/models.local.yaml", "configs/models.qwen.yaml"]
+_RUN_MODELS = ["configs/models.yaml", "configs/models.local.yaml", "configs/models.qwen.yaml",
+               "configs/models.gemini.yaml"]
 
 
 def demo_soc(gate: str = "xpg") -> OperationalSOC:
@@ -331,7 +334,7 @@ function applyStats(st){   // server-authoritative totals => correct after leave
 }
 function paintStatus(){
   const st=lastStats; if(!st)return; const sb=$('statusbox');
-  const running=st.status==='running', done=(st.status==='complete'||st.status==='stopped');
+  const running=(st.status==='running'||st.status==='stopping'), done=(st.status==='complete'||st.status==='stopped');
   sb.className='sb '+(running?'running':(done?'complete':(st.status==='error'?'error':'')));
   setDot(running?'run':(done?'on':(st.status==='error'?'off':'')));
   $('status').textContent=(st.status||'idle').toUpperCase();

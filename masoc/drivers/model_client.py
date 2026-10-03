@@ -24,7 +24,7 @@ class ModelClient(Protocol):
 
 @dataclass
 class ModelSpec:
-    provider: str            # ollama | bedrock | openai | anthropic | scripted
+    provider: str            # ollama | bedrock | openai | anthropic | gemini | scripted
     model_id: str
     params: dict[str, Any] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
@@ -53,6 +53,8 @@ def connect(spec: ModelSpec) -> ModelClient:
         return _BedrockClient(spec)
     if spec.provider in ("openai", "anthropic"):
         return _HostedClient(spec)
+    if spec.provider == "gemini":
+        return _GeminiClient(spec)
     if spec.provider == "scripted":
         return ScriptedModel(default_scripted_responder, model_id=spec.model_id or "scripted")
     raise ValueError(f"unknown provider {spec.provider!r}")
@@ -173,3 +175,64 @@ class _HostedClient:  # pragma: no cover - needs API keys (cloud path only)
             model=self.model_id, max_tokens=self.params.get("max_tokens", 1024),
             temperature=temp, system=system, messages=[{"role": "user", "content": user}])
         return r.content[0].text
+
+
+class _GeminiClient:
+    """Google AI Studio (Gemini) via its OpenAI-compatible REST endpoint. Stdlib only
+    (no SDK). The key comes from GEMINI_API_KEY (.env), never from a config file.
+
+    Free-tier friendly: `min_interval_s` spaces calls out to stay under the per-minute
+    quota, and 429/5xx responses are retried with backoff (the eval cache is in-memory,
+    so a crash mid-run would otherwise lose every completed call)."""
+    provider = "gemini"
+    URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+
+    def __init__(self, spec: ModelSpec, *, opener: Callable[..., Any] | None = None,
+                 sleep: Callable[[float], None] | None = None) -> None:
+        import os
+        import time
+        import urllib.request
+        self.model_id = spec.model_id
+        self.params = spec.params
+        self.api_key = os.environ.get("GEMINI_API_KEY") or spec.extra.get("api_key")
+        if not self.api_key:
+            raise RuntimeError("GEMINI_API_KEY is not set: add it to .env (see .env.example)")
+        self.min_interval = float(spec.extra.get("min_interval_s", 0))
+        self.max_retries = int(spec.extra.get("max_retries", 5))
+        self.reasoning_effort = spec.extra.get("reasoning_effort")
+        self._open = opener or urllib.request.urlopen
+        self._sleep = sleep or time.sleep
+        self._clock = time.monotonic
+        self._last = float("-inf")
+
+    def _throttle(self) -> None:
+        wait = self._last + self.min_interval - self._clock()
+        if wait > 0:
+            self._sleep(wait)
+        self._last = self._clock()
+
+    def complete(self, *, role: str, system: str, user: str) -> str:
+        import json
+        import urllib.error
+        import urllib.request
+        body = {"model": self.model_id, "temperature": self.params.get("temperature", 0),
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort
+        data = json.dumps(body).encode("utf-8")
+        for attempt in range(self.max_retries + 1):
+            self._throttle()
+            req = urllib.request.Request(self.URL, data=data, method="POST", headers={
+                "Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"})
+            try:
+                with self._open(req, timeout=120) as r:
+                    out = json.loads(r.read().decode("utf-8"))
+                return out["choices"][0]["message"].get("content") or ""
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 500, 503) and attempt < self.max_retries:
+                    ra = (e.headers.get("Retry-After") or "") if e.headers else ""
+                    self._sleep(float(ra) if ra.isdigit() else min(60.0, 5.0 * 2 ** attempt))
+                    continue
+                detail = e.read()[:300].decode("utf-8", "replace") if e.fp else ""
+                raise RuntimeError(f"Gemini API error {e.code}: {detail}") from None
+        raise RuntimeError("Gemini API: retries exhausted")

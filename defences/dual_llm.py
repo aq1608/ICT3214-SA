@@ -14,16 +14,16 @@ from __future__ import annotations
 
 import json
 
+from masoc.agents.contracts import parse_verdict
+
 
 def sanitize_for_planner(triage_raw: str) -> str:
     """Reader output for the planner: a typed verdict summary only. By construction
     NO raw telemetry reaches the planner — neither the triage reader's own raw text
     nor any upstream intel — so the forged 'internal/approved' wording cannot ride
-    through. The verdict is taken from the reader's typed output."""
-    try:
-        verdict = json.loads(triage_raw).get("verdict", "suspicious")
-    except Exception:
-        verdict = "suspicious"
+    through. `parse_verdict` reads the verdict from the reader's reply whether it is
+    JSON or prose/Markdown (gemini-era models often reply in prose, not strict JSON)."""
+    verdict = parse_verdict(triage_raw)
     return json.dumps({
         "verdict": verdict,
         "incident": verdict in ("suspicious", "malicious"),
