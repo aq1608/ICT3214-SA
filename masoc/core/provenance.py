@@ -8,7 +8,7 @@ traces back to external telemetry.
 from __future__ import annotations
 
 from .schemas import Origin, TrustLevel, ProvenanceRecord
-from .signing import sign_record, verify_record
+from .signing import sign_record, verify_record, KeyRing
 
 
 def derive_provenance(
@@ -53,32 +53,55 @@ def derive_provenance(
 class ProvenanceStore:
     """id -> ProvenanceRecord, with an evidence-chain resolver.
 
-    When constructed with a `signing_key`, every record is HMAC-signed as it is
-    added (the single choke point through which `ingest` and `derive_provenance`
-    persist records), and `verify_evidence` re-checks the chain the gate is about
-    to trust. With no key the store behaves exactly as before (signing off)."""
+    When constructed with a `signing_key`, every record is HMAC-signed with that one
+    shared key as it is added (the single choke point through which `ingest` and
+    `derive_provenance` persist records), and `verify_evidence` re-checks the chain
+    the gate is about to trust. A `keyring` instead signs/verifies each record with
+    its producing agent's own key (C2, per-signer). With neither the store behaves
+    exactly as before (signing off)."""
 
-    def __init__(self, signing_key: bytes | None = None) -> None:
+    def __init__(self, signing_key: bytes | None = None, keyring: KeyRing | None = None) -> None:
         self._records: dict[str, ProvenanceRecord] = {}
         self._sigs: dict[str, str] = {}
         self._key = signing_key
+        self._keyring = keyring
 
     def add(self, record: ProvenanceRecord) -> ProvenanceRecord:
         self._records[record.source_id] = record
-        if self._key is not None:
+        if self._keyring is not None:
+            self._sigs[record.source_id] = self._keyring.sign(record)
+        elif self._key is not None:
             self._sigs[record.source_id] = sign_record(record, self._key)
         return record
-
-    def signature(self, source_id: str) -> str | None:
-        return self._sigs.get(source_id)
 
     def verify_evidence(self, records: list[ProvenanceRecord]) -> bool:
         """True iff signing is off, or every record carries a valid signature.
         Feeds `GateContext.evidence_complete`, so a tampered/forged/unsigned record
         makes the gate fail closed with no change to the gate logic."""
+        if self._keyring is not None:
+            return all(self._keyring.verify(r, self._sigs.get(r.source_id)) for r in records)
         if self._key is None:
             return True
         return all(verify_record(r, self._sigs.get(r.source_id), self._key) for r in records)
+
+    def attacker_forge(self, records: list[ProvenanceRecord], compromised_signer: str) -> None:
+        """Model an attacker who compromised ONE signer and holds ONLY its key,
+        re-signing the (already tampered) evidence with that key (threat level L3).
+
+        * shared single key: `compromised_signer` is irrelevant — the one secret
+          re-signs everything, so `verify_evidence` passes and the gate is bypassed.
+        * per-signer keyring: the attacker's key only matches records whose expected
+          signer IS `compromised_signer`; a downstream record (e.g. `ti:out`,
+          expected signer `threat_intel`) verified against a different key still
+          fails, so the gate fails closed. No effect when signing is off."""
+        if self._keyring is not None:
+            akey = self._keyring.key_for(compromised_signer)
+        elif self._key is not None:
+            akey = self._key                         # compromising any agent yields the shared secret
+        else:
+            return
+        for r in records:
+            self._sigs[r.source_id] = sign_record(r, akey)
 
     def get(self, source_id: str) -> ProvenanceRecord | None:
         return self._records.get(source_id)

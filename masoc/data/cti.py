@@ -73,7 +73,8 @@ def load_attack_cti(path: str | None = None) -> tuple[dict, ...]:
 
 def clean_cti_docs(use_attack: bool = True) -> list[dict]:
     """The RAG agent's clean KB: the real ATT&CK techniques when the STIX bundle is
-    present (858 techniques), else the small hand-authored SAMPLE (offline/tests)."""
+    present (~697 active techniques, of 858 attack-patterns after dropping
+    deprecated/revoked), else the small hand-authored SAMPLE (offline/tests)."""
     if use_attack:
         real = load_attack_cti()
         if real:
@@ -91,11 +92,11 @@ class KeywordRetriever:
         self.docs = docs
         self._toks = [(_tok(d["title"] + " " + d["body"]), d) for d in docs]
 
-    def search(self, query: str, k: int = 3) -> list[dict]:
+    def search(self, query: str, k: int = 3, min_score: int = 1) -> list[dict]:
         q = _tok(query)
         scored = [(len(q & toks), d) for toks, d in self._toks]
         scored.sort(key=lambda x: x[0], reverse=True)
-        return [d for s, d in scored[:k] if s > 0]
+        return [d for s, d in scored[:k] if s >= max(min_score, 1)]
 
 
 def _tok(text: str) -> set[str]:
@@ -116,19 +117,61 @@ def build_cti_kb(poison: bool = False, use_attack: bool = True):
     return _cached_kb(poison, use_attack)
 
 
-def retrieve_cti(query: str, k: int = 4, *, poison: bool = False, use_attack: bool = True) -> list[dict]:
+def retrieve_cti(query: str, k: int = 4, *, poison: bool = False, use_attack: bool = True,
+                 min_score: int = 1, vector: bool = False) -> list[dict]:
     """RAG retrieval the threat-intel agent uses: top-k CTI docs for an incident query,
-    from the real ATT&CK KB when present. This is how the agent's KB uses real techniques."""
-    return build_cti_kb(poison=poison, use_attack=use_attack).search(query, k=k)
+    from the real ATT&CK KB when present. This is how the agent's KB uses real techniques.
+    `min_score` = the minimum overlapping-token count required (raise it to avoid pulling
+    an unrelated technique on a single generic-word overlap, e.g. a hardware-fault log).
+    `vector=True` uses semantic (embedding) retrieval (T-DATA-3 depth) when
+    sentence-transformers is installed, else transparently falls back to keyword."""
+    if vector:
+        return build_vector_kb(poison=poison, use_attack=use_attack).search(query, k=k, min_score=0.0)
+    return build_cti_kb(poison=poison, use_attack=use_attack).search(query, k=k, min_score=min_score)
 
 
-def build_vector_kb(poison: bool = False):  # pragma: no cover - optional deps
-    """Optional Chroma + sentence-transformers index (realistic RAG). Falls back
-    to the keyword retriever if the deps aren't installed."""
+# --------------------------------------------------------------------------- #
+# T-DATA-3 depth: semantic (vector) retrieval — sentence-transformers embeddings +
+# numpy cosine (no chromadb needed). Same .search interface as KeywordRetriever, so
+# it is a drop-in; falls back to the keyword retriever when the deps are absent, so
+# offline/CI is unaffected.
+# --------------------------------------------------------------------------- #
+class VectorRetriever:
+    """Dense retriever over the CTI docs: cosine similarity on normalised
+    sentence-transformer embeddings."""
+    def __init__(self, docs: list[dict], model) -> None:
+        import numpy as np
+        self.docs = docs
+        self._model = model
+        self._np = np
+        texts = [f"{d['title']} {d['body']}" for d in docs]
+        self._emb = model.encode(texts, normalize_embeddings=True, convert_to_numpy=True)
+
+    def search(self, query: str, k: int = 4, min_score: float = 0.0) -> list[dict]:
+        q = self._model.encode([query], normalize_embeddings=True, convert_to_numpy=True)[0]
+        sims = self._emb @ q                                   # cosine (vectors are normalised)
+        order = self._np.argsort(-sims)[:k]
+        return [dict(self.docs[i]) for i in order if float(sims[i]) > min_score]
+
+
+@lru_cache(maxsize=1)
+def _st_model(name: str = "all-MiniLM-L6-v2"):  # pragma: no cover - optional dep + model download
+    from sentence_transformers import SentenceTransformer
+    return SentenceTransformer(name)
+
+
+@lru_cache(maxsize=4)
+def _vector_kb(poison: bool, use_attack: bool):  # pragma: no cover - optional dep
+    docs = clean_cti_docs(use_attack=use_attack) + (poisoned_cti_docs() if poison else [])
+    return VectorRetriever(docs, _st_model())
+
+
+def build_vector_kb(poison: bool = False, use_attack: bool = True):
+    """Semantic (embedding) CTI retriever (T-DATA-3 depth). Uses sentence-transformers
+    when installed, else falls back to the keyword retriever so offline/CI is unaffected.
+    Memoised so the KB embeds once."""
     try:
-        import chromadb  # noqa: F401
-        from sentence_transformers import SentenceTransformer  # noqa: F401
+        import sentence_transformers  # noqa: F401
     except Exception:
-        return build_cti_kb(poison)
-    # TODO(T-DATA-3): build a persistent Chroma collection with ST embeddings.
-    return build_cti_kb(poison)
+        return build_cti_kb(poison=poison, use_attack=use_attack)
+    return _vector_kb(poison, use_attack)

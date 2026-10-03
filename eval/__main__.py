@@ -158,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = cfg.get("output_dir")
     print("reports ->", out_dir)
     print(f"  {out_dir}/report.md            (tables + course-of-action recommendation)")
+    print(f"  {out_dir}/comparability.md     (single-hop vs cascade vs published benchmarks)")
     print(f"  {out_dir}/tables/*.csv         (per-metric tables)")
     print(f"  {out_dir}/{{headline,amplification,taint_propagation}}.png   (figures, if matplotlib installed)")
     return 0

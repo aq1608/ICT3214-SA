@@ -21,18 +21,19 @@ unit test: `tests/test_gates.py`.
 - `masoc/drivers/model_client.py` — `resolve_model`/`connect`; scripted (offline) + ollama/bedrock/openai/anthropic behind lazy imports (config-only swap).
 - `masoc/tools/` — mock actuators (decision-only) + the **fail-closed lab-range guardrails**.
 - `masoc/agents/` — role prompts (hashed) + typed I/O contracts.
-- `masoc/data/` — log / phishing / CTI-RAG / approved-change loaders (bundled samples; real-file parse partial).
+- `masoc/data/` — log / phishing / CTI-RAG / approved-change / **Windows-event** (T-DATA-6) loaders (bundled samples **and** full real-file parse: the full Loghub HDFS/BGL releases Drain-parse via `scripts/parse_loghub.py` → 575k real-labelled HDFS blocks).
 - `cascadeinject/` — payloads (S1–S4 + CASCADE), mutators, entry-point injector, deterministic corpus, **adaptive attacker loop**.
-- `defences/` — all **9 arms**: `none`, `input_filtering`, `prompt_hardening`, `model_hardening`, `guardrail`, `per_agent`, `xpg`, `xpg_dual_llm`, `signed_xpg` (HMAC-signed provenance; the only arm that withstands a forged provenance channel, see `configs/signing.yaml`).
+- `defences/` — all **11 arms**: `none`, `input_filtering`, `prompt_hardening`, `model_hardening`, `guardrail`, `per_agent`, `xpg`, `xpg_dual_llm`, `signed_xpg` (HMAC-signed provenance; withstands a forged provenance channel, `configs/signing.yaml`), `signed_xpg_persigner` (per-agent keys; the only arm that also withstands an attacker who *holds a signing key*, C2 / `configs/signing_persigner.yaml`), and `xpg_output_prov` (extends provenance to output content: suppresses tainted-derived exfiltration / false-attribution).
+- `masoc/forensics/` — injection **attribution**: localise a decided cascade's entry point + propagation path (`python -m masoc.forensics`, T-FOR-1).
 - `eval/` — conditions-matrix **runner** (+ input-hash caching), metrics (DATR, Cascade Amplification, overblocking, Wilson CI, ASR/F1/AUC), plots, and the `python -m eval` CLI.
-- `tests/` — **198 tests**, no LLM / no VM / no network. The core suite needs no installs; the ML-baseline model tests skip without scikit-learn/torch, and the real-Loghub tests skip when the datasets aren't downloaded.
+- `tests/` — **237 tests**, no LLM / no VM / no network. The core suite needs no installs; the ML-baseline model tests skip without scikit-learn/torch, and the real-Loghub tests skip when the datasets aren't downloaded.
 
 ## Stubs to fill (marked `TODO(task-id)`) — none block the offline/graded path
 - `masoc/drivers/strands/driver.py` — live Strands `Graph` (offline **reference path done**; SDK symbols + `_as_strands_model` to confirm at M0, T-SOC-3/4).
 - `masoc/drivers/langgraph/driver.py` — the LangGraph fallback run loop (T-SOC-7).
 - `masoc/ingest/` — live-lab **streaming** sensor reader + capture→corpus (pure adapters done; T-LAB-2/4).
 - `infra/` — Kali Purple + Kali provisioning: Vagrant/Ansible/snapshots (T-LAB-1).
-- Depth (optional): real Prompt-Guard (`defences/guardrail.py`, T-DEF-6), real Loghub labels (`masoc/data/loghub.py`, T-DATA-1), vector CTI KB (`masoc/data/cti.py`, T-DATA-3).
+- Depth (optional): real Prompt-Guard (`defences/guardrail.py`, T-DEF-6) and vector CTI KB (`masoc/data/cti.py`, T-DATA-3) — both implemented, opt-in behind env flags. (Full real Loghub labels, T-DATA-1, are now **done** — `scripts/parse_loghub.py` + `--full-loghub`.)
 
 ## Architectural rule (do not violate)
 `masoc/core/` imports **no** agent framework. Strands/LangGraph live only in
@@ -41,7 +42,7 @@ unit test: `tests/test_gates.py`.
 ## Run the tests
 ```bash
 pip install pytest          # the core itself needs nothing
-pytest                      # from this folder — 198 passing
+pytest                      # from this folder — 230 passing
 ```
 On Windows, if the default `python` is the MSYS2 build (no pytest), use the CPython launcher:
 `py -3.12 -m pytest`.

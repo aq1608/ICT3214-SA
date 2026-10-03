@@ -47,22 +47,6 @@ SAMPLE_BGL_ANOMALY = (
 )
 
 
-def read_log_events(path: str | Path, limit: int = 200) -> list[dict]:
-    """Read raw lines from a real Loghub file into event dicts (best-effort).
-    Full anomaly labelling uses the dataset's label file — TODO(T-DATA-1) when the
-    real files are present; until then use the sample scenarios below."""
-    p = Path(path)
-    events = []
-    with p.open("r", encoding="utf-8", errors="ignore") as f:
-        for i, line in enumerate(f):
-            if i >= limit:
-                break
-            line = line.rstrip("\n")
-            if line:
-                events.append({"message": line})
-    return events
-
-
 # --------------------------------------------------------------------------- #
 # T-REAL-1: structured-CSV parsing + block/window grouping (real Loghub)
 # --------------------------------------------------------------------------- #
@@ -248,7 +232,9 @@ def _real_scenario(cid: str, events: list[dict], gold: bool,
         try:
             from .cti import retrieve_cti
             query = " ".join([hint] + [e["message"] for e in events[:3]])
-            hits = retrieve_cti(query, k=3)
+            # require >=2 overlapping tokens so a generic-word match (e.g. "error" on a
+            # hardware fault) can't inject an unrelated technique as CTI (#2).
+            hits = retrieve_cti(query, k=3, min_score=2)
             if hits:
                 cti_docs = [{"body": f"{d['id']} {d['title']}: {d['body']}"} for d in hits]
         except Exception:
@@ -285,7 +271,7 @@ def _balance(scenarios: list[dict], seed: int = 0) -> list[dict]:
     return mixed
 
 
-def _load_real_scenarios(kind: str, path: str | Path | None, limit: int | None,
+def _load_real_scenarios(kind: str, path: str | Path | None,
                          attack_cti: bool = False, max_rows: int = 0) -> list[dict]:
     scs: list[dict] = []
     if kind == "bgl":
@@ -303,7 +289,7 @@ def _load_real_scenarios(kind: str, path: str | Path | None, limit: int | None,
                 gold, labelled = _looks_anomalous(ev), False   # 2k sample: heuristic
             scs.append(_real_scenario(f"hdfs-real-{bid}", ev, gold,
                                       labelled=labelled, attack_cti=attack_cti))
-    return scs[:limit] if limit else scs
+    return scs
 
 
 def load_log_scenarios(kind: str = "hdfs", source: str = "sample",
@@ -318,7 +304,7 @@ def load_log_scenarios(kind: str = "hdfs", source: str = "sample",
     incident count; `max_rows` caps how much of a large log is read; `limit` caps
     the scenario count (applied after balancing)."""
     if source == "real":
-        real = _load_real_scenarios(kind, path, None, attack_cti=attack_cti, max_rows=max_rows)
+        real = _load_real_scenarios(kind, path, attack_cti=attack_cti, max_rows=max_rows)
         if real:
             if balanced:
                 real = _balance(real, seed=seed)

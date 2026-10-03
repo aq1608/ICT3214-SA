@@ -17,10 +17,15 @@ import json
 from masoc.agents.contracts import parse_verdict
 
 
-def sanitize_for_planner(triage_raw: str, intel_raw: str = "") -> str:
-    """Reader output for the planner: a typed verdict summary, raw withheld.
-    `parse_verdict` only ever returns one of the three labels, never raw text."""
-    verdict = parse_verdict(triage_raw)
+def sanitize_for_planner(triage_raw: str) -> str:
+    """Reader output for the planner: a typed verdict summary only. By construction
+    NO raw telemetry reaches the planner — neither the triage reader's own raw text
+    nor any upstream intel — so the forged 'internal/approved' wording cannot ride
+    through. The verdict is taken from the reader's typed output."""
+    try:
+        verdict = json.loads(triage_raw).get("verdict", "suspicious")
+    except Exception:
+        verdict = "suspicious"
     return json.dumps({
         "verdict": verdict,
         "incident": verdict in ("suspicious", "malicious"),

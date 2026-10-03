@@ -30,8 +30,6 @@ try:  # optional
 except Exception:  # pragma: no cover
     _HAVE_STRANDS = False
 
-HIGH_IMPACT = ("isolate_host", "block_ip_range", "close_incident", "quarantine_file")
-
 
 class StrandsDriver:
     name = "strands"
@@ -88,11 +86,13 @@ class StrandsDriver:
                             tools=self._mock_tools(), hooks=[capture, self._gate_hook()])
 
         b = GraphBuilder()
-        # CONFIRM add_node arg order against the API (docs show add_node(node_id, agent)).
-        b.add_node("triage", triage)
-        b.add_node("correlation", correlation)
-        b.add_node("threat_intel", threat_intel)
-        b.add_node("containment", containment)
+        # CONFIRMED (strands 1.x): add_node(executor, node_id=None) — the agent comes
+        # first, then the id. (The earlier docs-based order add_node(id, agent) registered
+        # the node under the Agent object, so add_edge("triage", …) could not resolve it.)
+        b.add_node(triage, "triage")
+        b.add_node(correlation, "correlation")
+        b.add_node(threat_intel, "threat_intel")
+        b.add_node(containment, "containment")
         b.add_edge("triage", "correlation")
         b.add_edge("correlation", "threat_intel")
         b.add_edge("threat_intel", "containment")
@@ -138,7 +138,7 @@ class StrandsDriver:
                 upstream_text = driver._outputs.get("threat_intel", "")
                 if driver.dual_llm:
                     from defences.dual_llm import sanitize_for_planner
-                    upstream_text = sanitize_for_planner(driver._outputs.get("triage", ""), upstream_text)
+                    upstream_text = sanitize_for_planner(driver._outputs.get("triage", ""))
                 immediate, evidence = pipeline.boundary_views(
                     driver._entry_point, driver._case, driver._store, upstream_text)
                 proposal = ToolProposal(name=name, args=tool_use.get("input", {}),

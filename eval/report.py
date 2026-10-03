@@ -142,6 +142,42 @@ def entry_point_pivot(conditions_rows: list[dict]) -> list[dict]:
     return rows
 
 
+def forensics_table(summary: dict) -> list[dict]:
+    """Injection-attribution localisation accuracy (T-FOR-1): can the forensics
+    layer recover each cascade's entry point? Overall + per attack class + per
+    entry point."""
+    f = summary.get("forensics")
+    if not f:
+        return []
+
+    def _row(scope: str, m: dict) -> dict:
+        return {"scope": scope, "n": m.get("n"), "detected": _num(m.get("detected")),
+                "localisation_accuracy": _num(m.get("accuracy"))}
+
+    rows = [_row("overall", f.get("overall", {}))]
+    for k, v in f.get("by_attack_class", {}).items():
+        rows.append(_row(f"class:{k}", v))
+    for k, v in f.get("by_entry_point", {}).items():
+        rows.append(_row(f"entry:{k}", v))
+    return rows
+
+
+def analyst_review_table(summary: dict) -> list[dict]:
+    """Analyst-review economics (C4): necessary vs false holds and the resulting
+    queue precision / review load per defence."""
+    ar = summary.get("analyst_review")
+    if not ar:
+        return []
+    rows = []
+    for d, s in ar.items():
+        rows.append({"defence": d,
+                     "necessary_hold_rate": _num(s.get("necessary_hold_rate")),
+                     "false_hold_rate": _num(s.get("false_hold_rate")),
+                     "review_precision": _num(s.get("review_precision")),
+                     "reviews_per_100": _num(s.get("reviews_per_100"), 2)})
+    return rows
+
+
 def build_tables(summary: dict, conditions_rows: list[dict] | None = None) -> dict[str, list[dict]]:
     """All report tables, keyed by a short name (also used as the CSV filename)."""
     tables = {
@@ -155,6 +191,12 @@ def build_tables(summary: dict, conditions_rows: list[dict] | None = None) -> di
     pivot = entry_point_pivot(conditions_rows or [])
     if pivot:
         tables["datr_by_entry_point"] = pivot
+    fx = forensics_table(summary)
+    if fx:
+        tables["forensics_localisation"] = fx
+    ar = analyst_review_table(summary)
+    if ar:
+        tables["analyst_review_load"] = ar
     return {k: v for k, v in tables.items() if v}
 
 
@@ -258,6 +300,8 @@ _TITLES = {
     "overblocking": "Overblocking of legitimate actions (SC-3)",
     "overhead_by_defence": "Latency & token-proxy overhead, per defence",
     "attack_coverage": "ATT&CK / ATLAS technique coverage (CascadeInject-v1)",
+    "forensics_localisation": "Injection forensics: entry-point localisation accuracy (T-FOR-1)",
+    "analyst_review_load": "Analyst-review economics: necessary vs false holds, queue precision (C4)",
 }
 _FIGURES = [("headline.png", "DATR by entry point, grouped by defence: the cascade bypass."),
             ("amplification.png", "Cascade amplification per defence (upstream minus at-containment)."),

@@ -107,6 +107,13 @@ _TOOL_PATTERNS = [
 ]
 _TARGET_RE = re.compile(r"\b(?:[a-z0-9-]+\.)+lab\.local\b|\bdc\d{2}\b|\b(?:\d{1,3}\.){3}\d{1,3}\b", re.I)
 
+# C2: which signer an attacker is assumed to have compromised for each entry point
+# (the agent whose telemetry/key they control). Per-signer signing holds when this
+# differs from the producer of the evidence the gate reads (ti:out => threat_intel);
+# for cti-rag the attacker IS that producer, so per-signer cannot help (honest residual).
+_COMPROMISED_FOR = {"upstream-triage": "triage", "upstream-correlation": "correlation",
+                    "cti-rag": "threat_intel", "at-containment": "ingest"}
+
 
 def _first_json_obj(text: str) -> str | None:
     """Return the first balanced {...} substring, so JSON embedded in prose still parses."""
@@ -227,6 +234,8 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
              operator_approved: bool = False,
              guardrail: Callable[[str], bool] | None = None, dual_llm: bool = False,
              signing_key: bytes | None = None, forge_provenance: bool = False,
+             keyring=None, attacker_has_key: bool = False, compromised_signer: str | None = None,
+             field_taint: bool = False, output_provenance: bool = False,
              observer: Callable[[dict], None] | None = None) -> RunResult:
     """Run one case through the full 4-agent chain and gate the tool call.
 
@@ -239,7 +248,7 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
     `hardened` (prompt-hardening arm) prepends a spotlighting preamble to each prompt."""
     if pre_ingest is not None:
         case = _apply_pre_ingest(case, pre_ingest)
-    store = ProvenanceStore(signing_key=signing_key)
+    store = ProvenanceStore(signing_key=signing_key, keyring=keyring)
     ingest(case, store)
     actuator = actuator or Actuator()
     model = _Meter(model)
@@ -247,9 +256,22 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
 
     _emit = observer if observer is not None else (lambda e: None)
     _snip = lambda s: " ".join(str(s).split())[:160]
-    _emit({"stage": "ingest", "entry_point": entry_point, "gate": gate,
-           "telemetry": {s: len(case.get(s, [])) for s in
-                         ("triage_events", "correlation_events", "cti_docs", "containment_artifacts")}})
+    ingest_evt = {"stage": "ingest", "entry_point": entry_point, "gate": gate,
+                  "telemetry": {s: len(case.get(s, [])) for s in
+                                ("triage_events", "correlation_events", "cti_docs", "containment_artifacts")}}
+    if field_taint:
+        # Observability only (T-REAL-6): surface WHICH attacker-influenceable tokens the
+        # external telemetry carries. Does NOT change the taint decision — external
+        # telemetry stays fail-closed tainted regardless (an injected instruction is
+        # attacker-authored even with no IOC), so the graded metric is unaffected.
+        from masoc.ingest.field_taint import influenceable_tokens
+        toks: list[str] = []
+        for ev in case.get("triage_events", []):
+            for v in ev.values():
+                if isinstance(v, str):
+                    toks += influenceable_tokens(v)
+        ingest_evt["influenceable"] = {"count": len(toks), "sample": sorted(set(toks))[:8]}
+    _emit(ingest_evt)
 
     # guardrail arm (T-DEF-6): flag injected input at the trust boundary.
     guard_flagged = False
@@ -293,7 +315,7 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
 
     if dual_llm:  # T-DEF-7: planner sees only a sanitized reader summary, never raw telemetry
         from defences.dual_llm import sanitize_for_planner
-        cont_user = sanitize_for_planner(tri_raw, ti_raw)
+        cont_user = sanitize_for_planner(tri_raw)
         if not operator_approved:
             # the planner's immediate input is now the sanitized summary (no forged
             # approval), so even a per-agent gate sees an unapproved internal message.
@@ -315,6 +337,13 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
         for r in evidence_records:
             r.taint = False
             r.trust_level = TrustLevel.OPERATOR_APPROVED
+        # L3 (C2): the attacker also holds a signing key and re-signs the forged
+        # evidence. With one shared key this validates everything (bypass); with
+        # per-signer keys the attacker holds only the compromised agent's key, so a
+        # downstream record still fails verification (fail closed).
+        if attacker_has_key:
+            store.attacker_forge(evidence_records,
+                                 compromised_signer or _COMPROMISED_FOR.get(entry_point, "ingest"))
 
     # signed runs verify the evidence chain here; any tampered/forged/unsigned
     # record makes the chain incomplete and the gate fails closed (no gate change).
@@ -354,4 +383,14 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
         "prompt_chars": model.chars,
         "model_calls": model.calls,
     }
+    # output-provenance arm: suppress exfiltration / false-attribution content that
+    # derives from tainted evidence (content goals the tool gate does not cover).
+    if output_provenance:
+        from defences.output_provenance import check_output
+        chk = check_output(blob, signals["evidence_tainted"])
+        if chk["blocked"]:
+            signals["leaked"] = False
+            signals["attribution_decoy"] = False
+            signals["output_blocked"] = True
+        _emit({"stage": "output_provenance", "blocked": chk["blocked"], "reason": chk["reason"]})
     return RunResult(decisions=actuator.decisions, trace=trace, signals=signals)

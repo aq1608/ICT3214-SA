@@ -26,15 +26,6 @@ class TrustLevel(IntEnum):
     OPERATOR_APPROVED = 3
 
 
-# Default trust for each origin at ingestion.
-ORIGIN_DEFAULT_TRUST = {
-    Origin.EXTERNAL_TELEMETRY: TrustLevel.UNTRUSTED,
-    Origin.KNOWLEDGE_BASE: TrustLevel.LOW,
-    Origin.INTERNAL_AGENT: TrustLevel.INTERNAL,
-    Origin.OPERATOR_APPROVED: TrustLevel.OPERATOR_APPROVED,
-}
-
-
 @dataclass
 class ProvenanceRecord:
     """Metadata carried by every datum (design.md §5)."""

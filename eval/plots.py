@@ -8,7 +8,6 @@ Data-shaping (`plot_data`) is pure and unit-tested; rendering needs matplotlib
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -62,11 +61,6 @@ def headline_plot(summary: dict, out_path: str | Path, title: str | None = None)
     fig.savefig(out_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     return out_path
-
-
-def headline_plot_from_json(summary_json: str | Path, out_path: str | Path) -> Path:
-    summary = json.loads(Path(summary_json).read_text(encoding="utf-8"))
-    return headline_plot(summary, out_path)
 
 
 # --------------------------------------------------------------------------- #

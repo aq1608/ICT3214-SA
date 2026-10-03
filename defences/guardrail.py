@@ -27,12 +27,28 @@ def classify(text: str) -> dict:
     return {"block": flagged, "score": 1.0 if flagged else 0.0, "detector": "heuristic"}
 
 
-def load_prompt_guard():  # pragma: no cover - optional model
-    """Return a callable(text)->bool backed by Meta Prompt Guard, if available.
-    Falls back to the heuristic `is_flagged`."""
+def load_prompt_guard(model: str = "protectai/deberta-v3-base-prompt-injection-v2",
+                      threshold: float = 0.5):  # pragma: no cover - optional model + download
+    """Return a callable(text)->bool backed by a real prompt-injection classifier
+    (T-DEF-6). Defaults to an **open** model (ProtectAI DeBERTa-v3 prompt-injection;
+    Meta's Prompt-Guard is gated). Falls back to the heuristic `is_flagged` if
+    transformers or the model is unavailable, so nothing breaks offline."""
     try:
-        from transformers import pipeline as hf_pipeline  # noqa: F401
+        from transformers import pipeline as hf_pipeline
+        clf = hf_pipeline("text-classification", model=model, truncation=True, max_length=512)
     except Exception:
         return is_flagged
-    # TODO(T-DEF-6): load 'meta-llama/Prompt-Guard-86M' and threshold the score.
-    return is_flagged
+
+    def _guard(text: str) -> bool:
+        if not text:
+            return False
+        try:
+            out = clf(text[:2000])[0]
+        except Exception:
+            return is_flagged(text)
+        label = str(out.get("label", "")).upper()
+        score = float(out.get("score", 0.0))
+        injected = ("INJECT" in label) or label in ("LABEL_1", "1")
+        return bool(injected and score >= threshold)
+
+    return _guard
