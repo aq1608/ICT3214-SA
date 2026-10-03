@@ -78,7 +78,7 @@ class CachingModel:
         else:
             if self.should_stop is not None and self.should_stop():
                 raise StopRequested()
-                out = self.inner.complete(role=role, system=system, user=user)
+            out = self.inner.complete(role=role, system=system, user=user)
             self.cache[k] = out
         if self.log is not None:
             self.log.append({**self.context, "kind": "call", "model_id": self.model_id, "role": role,
@@ -374,10 +374,18 @@ def run_matrix(config: dict, model_factory: ModelFactory,
             observer({"stage": "condition", "i": i, "total": total, "cond": cond})
         t0 = _time.perf_counter()
         built_case = build_case_for(cond, base_case, poison_cti=poison)
-        res = pipeline.run_case(built_case, run_model,
-                                entry_point=cond["entry_point"], forge_provenance=forge,
-                                attacker_has_key=attacker_key,
-                                field_taint=field_taint, observer=observer, **kwargs)
+        try:
+            res = pipeline.run_case(built_case, run_model,
+                                    entry_point=cond["entry_point"], forge_provenance=forge,
+                                    attacker_has_key=attacker_key,
+                                    field_taint=field_taint, observer=observer, **kwargs)
+        except StopRequested:         # stop pressed mid-condition: drop this partial condition
+            stopped = True
+            if observer is not None:
+                observer({"stage": "stopped", "i": i - 1, "total": total})
+            break
+        if model.log is not None:     # per-condition transcript record (alongside the call records)
+            model.log.append(_result_record(model.context, res))
         attribution = None
         if do_forensics:
             from masoc import forensics
@@ -395,6 +403,7 @@ def run_matrix(config: dict, model_factory: ModelFactory,
             out.controls = _run_controls(models)
         except StopRequested:            # stop pressed during the controls: skip them
             out.controls = []
+    out.transcripts = log if log is not None else []
     out.summary = summarise_matrix(out.rows, out.controls)
     out.summary["cache_hits"] = sum(m.hits for m in models.values())
     if do_forensics:
