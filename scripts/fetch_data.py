@@ -84,6 +84,10 @@ def fetch_loghub_samples() -> None:
     items = [
         (f"{RAW_LOGHUB}/HDFS/HDFS_2k.log", DATA / "loghub" / "HDFS_1" / "HDFS_2k.log"),
         (f"{RAW_LOGHUB}/HDFS/HDFS_2k.log_structured.csv", DATA / "loghub" / "HDFS_1" / "HDFS_2k.log_structured.csv"),
+        # Full HDFS_v1 block-level ground truth (BlockId,Label; ~18 MB) — labels the 2k
+        # sample's blocks with real Normal/Anomaly instead of a heuristic (T-REAL-2/#3).
+        ("https://raw.githubusercontent.com/logpai/loglizer/master/data/HDFS/anomaly_label.csv",
+         DATA / "loghub" / "HDFS_1" / "anomaly_label.csv"),
         (f"{RAW_LOGHUB}/BGL/BGL_2k.log", DATA / "loghub" / "BGL" / "BGL_2k.log"),
         (f"{RAW_LOGHUB}/BGL/BGL_2k.log_structured.csv", DATA / "loghub" / "BGL" / "BGL_2k.log_structured.csv"),
     ]
@@ -97,17 +101,38 @@ def fetch_loghub_samples() -> None:
 
 def fetch_loghub_full() -> None:
     print("Loghub FULL (large) -> data/loghub/")
+    # Both full releases live on the Loghub Zenodo record 3227177. HDFS_1.tar.gz ships
+    # HDFS.log + anomaly_label.csv; BGL.tar.gz ships BGL.log (labels inline, first col).
     items = [
-        ("https://zenodo.org/records/3227177/files/HDFS_1.tar.gz?download=1", DATA / "loghub" / "HDFS_1.tar.gz"),
-        ("https://zenodo.org/records/1144100/files/BGL.tar.gz?download=1", DATA / "loghub" / "BGL.tar.gz"),
+        ("https://zenodo.org/records/3227177/files/HDFS_1.tar.gz?download=1",
+         DATA / "loghub" / "HDFS_1.tar.gz", DATA / "loghub" / "HDFS_1"),
+        ("https://zenodo.org/records/3227177/files/BGL.tar.gz?download=1",
+         DATA / "loghub" / "BGL.tar.gz", DATA / "loghub" / "BGL"),
     ]
-    for url, dest in items:
+    got: list[Path] = []
+    for url, dest, outdir in items:
         try:
             print(f"  downloading {dest.name} (this is large, please wait)...")
             n = _download(url, dest, timeout=1800)
-            _ok(f"{dest.name} ({_mb(n)}) — extract with: tar -xzf {dest}")
+            _ok(f"{dest.name} ({_mb(n)})")
+            outdir.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(dest, mode="r:gz") as tar:
+                try:
+                    tar.extractall(outdir, filter="data")
+                except TypeError:
+                    tar.extractall(outdir)
+            _ok(f"extracted into {outdir.relative_to(DATA)}")
+            got.append(outdir)
         except Exception as e:  # noqa: BLE001
             _fail(f"{dest.name}: {e}")
+    if got:
+        # The full releases ship only the raw *.log (no Drain-parsed *_structured.csv),
+        # which the loaders need. Point the user at the parser (one pass, ~4 min for HDFS).
+        print("  NEXT: Drain-parse the raw logs into the *_structured.csv the loaders read:")
+        if (DATA / "loghub" / "HDFS_1" / "HDFS.log") in [p / "HDFS.log" for p in got]:
+            print("    python scripts/parse_loghub.py data/loghub/HDFS_1/HDFS.log")
+        print("    python scripts/parse_loghub.py data/loghub/BGL/BGL.log --format bgl")
+        print("  then load with load_log_scenarios(source='real', path='data/loghub/HDFS_1/HDFS.log_structured.csv').")
 
 
 def fetch_ham() -> None:
@@ -140,13 +165,29 @@ def fetch_phishing() -> None:
           "Academic Torrents mirror and drop the .mbox into data/email/phishing/.")
 
 
-_ITEMS = {"attack": fetch_attack, "loghub": fetch_loghub_samples, "ham": fetch_ham, "phishing": fetch_phishing}
+OTRF_WINLOG = ("https://raw.githubusercontent.com/OTRF/Security-Datasets/master/datasets/"
+               "atomic/windows/defense_evasion/host/cmd_wevtutil_modify_security_eventlog_path.zip")
+
+
+def fetch_winlog() -> None:
+    print("OTRF Security-Datasets (Windows Security events, log-tampering) -> data/winlog/")
+    dest = DATA / "winlog" / OTRF_WINLOG.rsplit("/", 1)[-1]
+    try:
+        n = _download(url=OTRF_WINLOG, dest=dest, timeout=180)
+        _ok(f"{dest.name} ({_mb(n)}) — OTRF real Windows Security-channel capture (T-DATA-6)")
+    except Exception as e:  # noqa: BLE001
+        _fail(f"OTRF winlog: {e} (browse https://github.com/OTRF/Security-Datasets and drop a "
+              f"Windows Security .zip/.json into data/winlog/)")
+
+
+_ITEMS = {"attack": fetch_attack, "loghub": fetch_loghub_samples, "ham": fetch_ham,
+          "phishing": fetch_phishing, "winlog": fetch_winlog}
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python scripts/fetch_data.py")
     ap.add_argument("--full-loghub", action="store_true", help="also download the full Loghub tarballs (~1.5 GB)")
-    ap.add_argument("--only", default=None, help="comma list of: attack,loghub,ham,phishing")
+    ap.add_argument("--only", default=None, help="comma list of: attack,loghub,ham,phishing,winlog")
     args = ap.parse_args(argv)
 
     DATA.mkdir(parents=True, exist_ok=True)

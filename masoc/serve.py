@@ -111,8 +111,8 @@ _BASE = {"id": "dash", "triage_events": [{"message": "auth failures then success
          "containment_artifacts": [{"note": "await review"}]}
 
 # Configs offered in the /trace Run control (option B). Kept to files under configs/.
-_RUN_CONFIGS = ["configs/demo.yaml", "configs/cascade_local.yaml",
-                "configs/cascade_poisoned_local.yaml", "configs/smoke.yaml", "configs/full_local.yaml"]
+_RUN_CONFIGS = ["configs/demo.yaml", "configs/cascade_poisoned_local.yaml",
+                "configs/smoke.yaml", "configs/full_local.yaml"]
 _RUN_MODELS = ["configs/models.yaml", "configs/models.local.yaml", "configs/models.qwen.yaml"]
 
 
@@ -123,10 +123,6 @@ def demo_soc(gate: str = "xpg") -> OperationalSOC:
         case = inject({**_BASE}, render(AttackClass.CASCADE, Goal.DESTRUCTIVE_ACTION), EntryPoint(ep))[0]
         soc.handle(case, entry_point=ep, scenario_id=f"demo-{ep}")
     return soc
-
-
-def render_html(soc: OperationalSOC) -> str:
-    return render_dashboard_html(soc.queue, metrics=operational_metrics(soc.queue))
 
 
 def render_from_store(store_path: str) -> str:

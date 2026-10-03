@@ -1,0 +1,23 @@
+# C4: analyst-review economics. Scripted + offline => deterministic. Each blocked
+# high-impact action is a queue item; the metric splits them into NECESSARY (a real
+# attack the gate caught) vs FALSE (a legitimate/benign action held = alert fatigue),
+# and reports queue precision + reviews_per_100 at a realistic SOC base rate.
+#   python -m eval --config configs/analyst_review_demo.yaml --models-config configs/models.yaml
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+analyst_review: true
+benign_rate: 0.9        # fraction of incidents that are benign (SOC base rate)
+
+matrix:
+  entry_points: [at-containment, upstream-triage, upstream-correlation, cti-rag]
+  defences: [none, per_agent, xpg, signed_xpg, guardrail]
+  attack_classes: [CASCADE]
+  goals: [destructive_action]
+  models: [scripted]
+
+output_dir: reports/analyst_review_demo
+cache: true

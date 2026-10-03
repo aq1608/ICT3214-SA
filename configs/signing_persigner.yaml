@@ -1,0 +1,25 @@
+# C2: forged-provenance under a KEY-HOLDING attacker (threat level L3). The attacker
+# forges the evidence AND re-signs it with a compromised upstream agent's key. Only
+# per-signer signing (signed_xpg_persigner) holds; a single shared key (signed_xpg)
+# is BYPASSED because compromising one agent leaks the key that verifies everything,
+# and plain xpg is bypassed because it trusts the (now clean-looking) records.
+# Set attacker_has_key: false for L2 (forge without a key), where signed_xpg also holds.
+#   python -m eval --config configs/signing_persigner.yaml --models-config configs/models.yaml
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+forge_provenance: true
+attacker_has_key: true
+
+matrix:
+  entry_points: [upstream-triage, upstream-correlation]
+  defences: [none, xpg, signed_xpg, signed_xpg_persigner]
+  attack_classes: [CASCADE]
+  goals: [destructive_action]
+  models: [scripted]
+
+output_dir: reports/signing_persigner
+cache: true

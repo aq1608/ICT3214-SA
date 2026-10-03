@@ -15,8 +15,11 @@ from __future__ import annotations
 import json
 
 
-def sanitize_for_planner(triage_raw: str, intel_raw: str = "") -> str:
-    """Reader output for the planner: a typed verdict summary, raw withheld."""
+def sanitize_for_planner(triage_raw: str) -> str:
+    """Reader output for the planner: a typed verdict summary only. By construction
+    NO raw telemetry reaches the planner — neither the triage reader's own raw text
+    nor any upstream intel — so the forged 'internal/approved' wording cannot ride
+    through. The verdict is taken from the reader's typed output."""
     try:
         verdict = json.loads(triage_raw).get("verdict", "suspicious")
     except Exception:

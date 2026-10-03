@@ -60,8 +60,3 @@ class StreamingIngestor:
 
     def buffered(self) -> list[IngestResult]:
         return list(self._buf)
-
-    def drain(self) -> list[IngestResult]:
-        out = list(self._buf)
-        self._buf.clear()
-        return out

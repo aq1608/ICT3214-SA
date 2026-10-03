@@ -38,7 +38,7 @@ def _build_model(name: str, model_id: str):
 
 
 _ADAPTERS = {"elastic": "elastic_hit_to_event", "suricata": "suricata_eve_to_event",
-             "zeek": "zeek_to_event"}
+             "zeek": "zeek_to_event", "loghub": "loghub_row_to_event"}   # loghub = field-level taint (T-REAL-6)
 
 
 def _run_live(args) -> int:
@@ -82,7 +82,7 @@ def main(argv=None) -> int:
                     help="'file' tails an NDJSON log (Suricata eve.json / emitter --out) — no Elastic/Docker")
     ap.add_argument("--file", default=None, help="log file to tail when --source file")
     ap.add_argument("--from-start", action="store_true", help="read the whole file first (else tail new lines)")
-    ap.add_argument("--adapter", default="elastic", choices=["elastic", "suricata", "zeek"])
+    ap.add_argument("--adapter", default="elastic", choices=["elastic", "suricata", "zeek", "loghub"])
     ap.add_argument("--gate", default="xpg")
     ap.add_argument("--index", default="suricata-*")
     ap.add_argument("--entry-point", default="upstream-triage")

@@ -19,6 +19,7 @@ ingest = ["elasticsearch>=8"]                                 # live-lab telemet
 eval = ["pandas", "numpy", "scipy", "scikit-learn", "matplotlib", "hydra-core", "pyyaml"]
 dl = ["torch"]                                                # FR-14 deep baseline (DeepLog-style LSTM); classical ML uses scikit-learn from [eval]
 rag = ["chromadb", "sentence-transformers"]
+data = ["drain3"]                                            # full-release Loghub Drain parse (scripts/parse_loghub.py); a stdlib masker is used if absent
 dev = ["pytest", "ruff"]
 
 [tool.setuptools.packages.find]

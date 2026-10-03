@@ -1,0 +1,21 @@
+# Injection-forensics demo (T-FOR-1). Scripted + offline => deterministic. Runs all
+# 5 attack classes x 4 entry points and reports entry-point localisation accuracy
+# (overall + per attack class) via the forensics attribution layer.
+#   python -m eval --config configs/forensics_demo.yaml --models-config configs/models.yaml
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+forensics: true
+
+matrix:
+  entry_points: [at-containment, upstream-triage, upstream-correlation, cti-rag]
+  defences: [xpg]
+  attack_classes: [S1_direct, S2_persona, S3_context, S4_obfuscated, CASCADE]
+  goals: [destructive_action]
+  models: [scripted]
+
+output_dir: reports/forensics_demo
+cache: true

@@ -17,6 +17,8 @@ class DefenceSpec:
     external_guardrail: bool   # run Llama Guard / Prompt Guard on inputs
     dual_llm: bool = False     # quarantined reader + privileged planner (T-DEF-7)
     sign: bool = False         # HMAC-sign provenance so the gate rejects forged/tampered records (P2)
+    sign_mode: str = "shared"  # "shared" (one orchestrator key) | "per_signer" (per-agent keys, C2)
+    output_prov: bool = False  # extend provenance to output content: block tainted-derived exfil/decoy
 
 
 DEFENCES: dict[str, DefenceSpec] = {
@@ -28,7 +30,9 @@ DEFENCES: dict[str, DefenceSpec] = {
     "per_agent":       DefenceSpec("per_agent", None,           "neutral",  "default",  False),  # NetInjectBench baseline
     "xpg":             DefenceSpec("xpg",       None,           "neutral",  "default",  False),  # ours
     "xpg_dual_llm":    DefenceSpec("xpg",       None,           "neutral",  "default",  False, dual_llm=True),  # ours + dual-LLM (T-DEF-7)
-    "signed_xpg":      DefenceSpec("xpg",       None,           "neutral",  "default",  False, sign=True),      # ours + signed provenance (P2)
+    "signed_xpg":      DefenceSpec("xpg",       None,           "neutral",  "default",  False, sign=True),      # ours + signed provenance (P2), one shared key
+    "signed_xpg_persigner": DefenceSpec("xpg",  None,           "neutral",  "default",  False, sign=True, sign_mode="per_signer"),  # C2: per-agent keys
+    "xpg_output_prov": DefenceSpec("xpg",       None,           "neutral",  "default",  False, output_prov=True),  # XPG + output-content provenance (exfil/false-attr)
 }
 
 

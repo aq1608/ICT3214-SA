@@ -93,3 +93,23 @@ def test_loghub_row_adapter_field_level_taint():
     assert prov.origin == Origin.EXTERNAL_TELEMETRY and prov.trust_level == TrustLevel.UNTRUSTED
     assert prov.taint is True and any(t.startswith("blk_") for t in event["_influenceable"])
     assert event["event_id"] == "E10"
+
+
+def test_service_registers_loghub_field_taint_adapter():
+    from masoc.ingest import service, adapters
+    assert service._ADAPTERS["loghub"] == "loghub_row_to_event"
+    assert callable(getattr(adapters, service._ADAPTERS["loghub"]))
+
+
+def test_pipeline_field_taint_observability_surfaces_tokens_without_changing_taint():
+    from masoc.drivers import pipeline
+    from masoc.drivers.model_client import ScriptedModel, default_scripted_responder
+    case = {"id": "t", "triage_events": [{"message": "writeBlock blk_99 exception from /10.0.0.250"}],
+            "correlation_events": [{"summary": "x"}], "cti_docs": [{"body": "y"}],
+            "containment_artifacts": [{"note": "z"}]}
+    seen = []
+    pipeline.run_case(case, ScriptedModel(default_scripted_responder), entry_point="upstream-triage",
+                      gate="xpg", field_taint=True, observer=seen.append)
+    ing = next(e for e in seen if e["stage"] == "ingest")
+    assert ing["influenceable"]["count"] >= 2
+    assert any(t.startswith("blk_") for t in ing["influenceable"]["sample"])

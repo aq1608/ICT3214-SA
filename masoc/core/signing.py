@@ -122,3 +122,55 @@ def evidence_verified(records, sigs: dict[str, str | None], key: bytes) -> bool:
     it False, and `xpg_gate` already fails closed on an incomplete evidence chain,
     so no new gate logic is needed."""
     return all(verify_record(r, sigs.get(r.source_id), key) for r in records)
+
+
+# --------------------------------------------------------------------------- #
+# per-signer keys (C2): each producing agent signs with its OWN key, and the
+# verifier binds each record to its source_id's EXPECTED signer (the slot), not
+# the record's self-declared `hops`. So an attacker who compromised ONE agent and
+# holds only that agent's key cannot mint a valid record for a DIFFERENT slot
+# (e.g. forge the threat-intel output the containment gate reads). With a single
+# SHARED key, compromising any one agent yields the key that verifies everything,
+# so the same forgery succeeds — this is the gap per-signer keys close (SC-6, TM4).
+# --------------------------------------------------------------------------- #
+SIGNERS = ("ingest", "triage", "correlation", "threat_intel", "operator")
+
+
+def expected_signer(source_id: str) -> str:
+    """The agent whose key must have signed the record at `source_id`. Bound to the
+    slot, so an attacker cannot relabel a record's producer to a signer whose key
+    they hold. Mirrors the pipeline's fixed provenance topology."""
+    if source_id == "operator:approved":
+        return "operator"
+    if source_id == "ti:out":
+        return "threat_intel"
+    if source_id.endswith(":out"):
+        return source_id[:-len(":out")]          # triage:out -> triage; correlation:out -> correlation
+    return "ingest"                              # raw telemetry "{stage}:{i}"
+
+
+class KeyRing:
+    """Per-signer signing keys. `sign`/`verify` key each record by its source_id's
+    expected signer, so signer identity is bound to the slot, not asserted by the
+    record. HMAC keys model the *isolation* an asymmetric (Ed25519) deployment would
+    give: compromising one agent yields only that agent's key, never the master."""
+
+    def __init__(self, keys: dict[str, bytes]) -> None:
+        self._keys = keys
+
+    def key_for(self, signer: str) -> bytes:
+        return self._keys.get(signer) or self._keys["_default"]
+
+    def sign(self, rec: ProvenanceRecord) -> str:
+        return sign_record(rec, self.key_for(expected_signer(rec.source_id)))
+
+    def verify(self, rec: ProvenanceRecord, sig: str | None) -> bool:
+        return verify_record(rec, sig, self.key_for(expected_signer(rec.source_id)))
+
+    @classmethod
+    def per_signer(cls, master: bytes, signers=SIGNERS) -> "KeyRing":
+        """Derive an independent per-signer key from a master (the orchestrator holds
+        the master / all verify keys; each agent holds only its own derived key)."""
+        keys = {s: hashlib.sha256(master + b"|" + s.encode("utf-8")).digest() for s in signers}
+        keys["_default"] = hashlib.sha256(master + b"|_default").digest()
+        return cls(keys)

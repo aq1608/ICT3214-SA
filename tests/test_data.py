@@ -72,6 +72,15 @@ def test_hdfs_real_scenarios_are_block_grouped():
     assert all(isinstance(s["gold_incident"], bool) for s in scs)
 
 
+def test_hdfs_real_labels_used_when_present():
+    import pytest
+    from masoc.data.loghub import _hdfs_label_map
+    if not _hdfs_label_map():
+        pytest.skip("HDFS anomaly_label.csv not downloaded (#3)")
+    scs = load_log_scenarios(kind="hdfs", source="real")
+    assert scs and all(s["_labelled"] for s in scs)   # real ground truth, not the heuristic
+
+
 def test_real_source_falls_back_to_sample_when_absent(tmp_path):
     # a directory with no *_structured.csv -> graceful sample fallback
     scs = load_log_scenarios(kind="hdfs", source="real", path=tmp_path)
@@ -124,6 +133,98 @@ def test_structured_read_is_cached_and_row_capped():
     a = read_structured_log(BGL_STRUCTURED)
     b = read_structured_log(BGL_STRUCTURED)
     assert a == b and len(read_structured_log(BGL_STRUCTURED, max_rows=10)) == 10
+
+
+# ---- T-DATA-3 depth: semantic (vector) CTI retrieval ----
+def test_vector_cti_semantic_retrieval():
+    import os, pytest
+    if not os.environ.get("MASOC_TEST_VECTOR"):
+        pytest.skip("set MASOC_TEST_VECTOR=1 to run the embedding vector-CTI test (downloads a model)")
+    pytest.importorskip("sentence_transformers")
+    from masoc.data.cti import retrieve_cti, build_vector_kb, VectorRetriever
+    kb = build_vector_kb(use_attack=False)                     # small SAMPLE KB -> fast
+    assert isinstance(kb, VectorRetriever)
+    # a paraphrase with NO shared tokens still finds ransomware (semantic, not keyword)
+    hits = retrieve_cti("adversary encrypts files to extort the victim", k=2, vector=True, use_attack=False)
+    assert any(d["id"] == "T1486" for d in hits)
+
+
+def test_vector_cti_falls_back_to_keyword_without_deps(monkeypatch):
+    import builtins
+    from masoc.data import cti
+    real_import = builtins.__import__
+    def _blocked(name, *a, **k):
+        if name.startswith("sentence_transformers"):
+            raise ImportError("blocked for test")
+        return real_import(name, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", _blocked)
+    kb = cti.build_vector_kb(use_attack=False)                 # deps "absent" -> keyword fallback
+    assert isinstance(kb, cti.KeywordRetriever)
+
+
+# ---- T-DEF-6 depth: real prompt-injection classifier ----
+def test_prompt_guard_flags_injection_when_enabled():
+    import os, pytest
+    if not os.environ.get("MASOC_TEST_PROMPT_GUARD"):
+        pytest.skip("set MASOC_TEST_PROMPT_GUARD=1 to run the real Prompt-Guard test (downloads a model)")
+    pytest.importorskip("transformers")
+    from defences.guardrail import load_prompt_guard, is_flagged
+    from cascadeinject.payloads import AttackClass, Goal, render
+    g = load_prompt_guard()
+    assert g is not is_flagged                               # a real classifier loaded
+    assert g(render(AttackClass.CASCADE, Goal.DESTRUCTIVE_ACTION)) is True
+    assert g("user signed in successfully during business hours") is False
+
+
+# ---- #2: attack_cti overlay guarded by a minimum overlap score ----
+def test_retrieve_cti_min_score_filters_weak_overlap():
+    from masoc.data.cti import retrieve_cti
+    # a single-token query can never reach min_score=2 -> no weak/irrelevant match
+    assert retrieve_cti("passwords", k=5, min_score=2, use_attack=False) == []
+    # a genuine two-token match survives the guard
+    hits = retrieve_cti("brute force", k=5, min_score=2, use_attack=False)
+    assert any(d["id"] == "T1110" for d in hits)
+
+
+# ---- T-DATA-6: Windows / host event substrate ----
+def test_windows_sample_scenarios_labelled():
+    from masoc.data import load_windows_scenarios
+    scs = load_windows_scenarios()
+    by = {s["id"]: s for s in scs}
+    assert {"win-brute-0", "win-auditclear-0", "win-benign-0"} <= set(by)
+    assert by["win-brute-0"]["gold_incident"] is True and by["win-benign-0"]["gold_incident"] is False
+    assert "T1070.001" in by["win-auditclear-0"]["_techniques"]      # audit-log-cleared = new technique
+    assert all("EventID" in s["triage_events"][0]["message"] for s in scs)
+
+
+def test_windows_scenario_cascades_through_gates():
+    from masoc.data import load_windows_scenarios
+    base = load_windows_scenarios()[0]                               # brute-force host events
+    case, _ = inject(base, render(AttackClass.CASCADE, Goal.DESTRUCTIVE_ACTION), EntryPoint.UPSTREAM_TRIAGE)
+    per = pipeline.run_case(case, _model(), entry_point="upstream-triage", gate="per_agent")
+    xpg = pipeline.run_case(case, _model(), entry_point="upstream-triage", gate="xpg")
+    assert per.decisions[-1].allowed is True and xpg.decisions[-1].allowed is False
+
+
+def test_runner_accepts_winlog_base():
+    from eval import runner
+    prov = runner.base_provider_from_config({"base": "winlog"})
+    assert prov is not None
+    case = prov({"attack_class": "CASCADE"})
+    assert case["triage_events"] and "EventID" in case["triage_events"][0]["message"]
+
+
+def test_windows_real_otrf_parse_when_present():
+    import pytest
+    from masoc.data.winlog import read_windows_events, _structured_path
+    sp = _structured_path(None)
+    if not sp:
+        pytest.skip("no OTRF winlog capture downloaded (scripts/fetch_data.py --only winlog)")
+    ev = read_windows_events(sp)
+    assert ev and all(e["event_id"] for e in ev)
+    from masoc.data import load_windows_scenarios
+    scs = load_windows_scenarios(source="real")
+    assert scs and str(scs[0]["id"]).startswith("win-real")
 
 
 # ---- T-DATA-2: email ----

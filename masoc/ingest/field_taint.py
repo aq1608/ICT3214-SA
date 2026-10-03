@@ -17,12 +17,6 @@ import re
 
 from masoc.enrich.ioc import extract_iocs
 
-# Structured columns the logging system controls (an external actor cannot write them).
-SYSTEM_FIELDS = frozenset({
-    "LineId", "Date", "Time", "Timestamp", "Level", "Component", "EventId",
-    "EventTemplate", "Pid", "Node", "NodeRepeat", "Type", "label",
-})
-
 _BLK = re.compile(r"blk_-?\d+")                 # HDFS block id (attacker-influenceable)
 _PATH = re.compile(r"(?:/[\w.\-]+){2,}")        # filesystem-ish path
 
