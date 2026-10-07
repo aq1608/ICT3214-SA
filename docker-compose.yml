@@ -114,7 +114,7 @@ services:
   # --- Analyst dashboard: the ONLY published surface (design.md 2.1). ---
   dashboard:
     <<: *soc-image
-    command: ["python", "-m", "masoc.serve"]            # reads MASOC_QUEUE_STORE (T-DASH-1)
+    command: ["python3", "-m", "masoc.serve", "--host", "0.0.0.0", "--port", "8080"]            # reads MASOC_QUEUE_STORE (T-DASH-1)
     ports:
       - "8080:8080"                                     # analyst access on the edge network
     volumes:
