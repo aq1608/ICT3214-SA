@@ -116,7 +116,7 @@ _BASE = {"id": "dash", "triage_events": [{"message": "auth failures then success
 _RUN_CONFIGS = ["configs/demo.yaml", "configs/cascade_poisoned_local.yaml",
                 "configs/smoke.yaml", "configs/full_local.yaml"]
 _RUN_MODELS = ["configs/models.yaml", "configs/models.local.yaml", "configs/models.qwen.yaml",
-               "configs/models.gemini.yaml"]
+               "configs/models.qwen3b.yaml", "configs/models.gemini.yaml"]
 
 
 def demo_soc(gate: str = "xpg") -> OperationalSOC:

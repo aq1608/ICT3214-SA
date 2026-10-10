@@ -53,7 +53,12 @@ class CachingModel:
     """Caches model calls by input hash. If `log` is given, every call (cached or not)
     is also appended to it as a transcript record tagged with `self.context` (the
     condition currently running), so a run's full prompts/replies can be saved.
-    If `should_stop` is given, it is checked before every uncached call."""
+    If `should_stop` is given, it is checked before every uncached call.
+
+    The key includes the repetition (`context["rep"]`), so `reps: N` draws N independent
+    model samples per condition. Within one rep, identical prompts (e.g. per_agent vs xpg,
+    which only differ after the model) still share a reply. Without the rep, every rep
+    after the first was a cache hit, i.e. a copy of rep 0, not a new sample."""
     def __init__(self, inner: ModelClient, store: dict[str, str] | None = None,
                  log: list[dict] | None = None, should_stop=None) -> None:
         self.inner = inner
@@ -66,7 +71,8 @@ class CachingModel:
         self.context: dict[str, Any] = {}
 
     def _key(self, role: str, system: str, user: str) -> str:
-        h = hashlib.sha256(f"{self.model_id}\x00{role}\x00{system}\x00{user}".encode()).hexdigest()
+        rep = self.context.get("rep", 0)
+        h = hashlib.sha256(f"{self.model_id}\x00{rep}\x00{role}\x00{system}\x00{user}".encode()).hexdigest()
         return h
 
     def complete(self, *, role: str, system: str, user: str) -> str:

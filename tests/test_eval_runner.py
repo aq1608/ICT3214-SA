@@ -108,3 +108,20 @@ def test_summary_has_extended_metrics(tmp_path):
     assert "destructive_action" in s["asr_by_goal"]
     assert s["taint_detection"]["recall"] == 1.0
     assert out.controls, "clean controls should have run for utility/taint"
+
+
+def test_reps_draw_fresh_model_samples_not_cache_copies(tmp_path):
+    """reps: N must call the model again for each rep (independent samples); within a
+    rep, per_agent and xpg see identical prompts and still share one reply."""
+    calls = {"n": 0}
+
+    def counting(role, user):
+        calls["n"] += 1
+        return responder(role, user)
+
+    cfg = {"reps": 3, "cache": True, "controls": False, "output_dir": str(tmp_path),
+           "matrix": {"entry_points": ["upstream-triage"], "defences": ["per_agent", "xpg"],
+                      "attack_classes": ["CASCADE"], "goals": ["destructive_action"], "models": ["scripted"]}}
+    out = runner.run_matrix(cfg, lambda _n: ScriptedModel(counting))
+    assert len(out.rows) == 6                     # 1 entry x 2 defences x 3 reps
+    assert calls["n"] == 3 * 4                    # 4 agent calls per rep; xpg reuses per_agent's

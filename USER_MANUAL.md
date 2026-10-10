@@ -182,13 +182,12 @@ in-memory cache, so the call count is below `conditions × 4 agents`:
 
 | Config | What it runs | ~Gemini calls |
 |---|---|---|
-| `configs/cascade_local.yaml` | 4 entry points × {none, per_agent, xpg}, benign CTI, + the 2 clean controls (benign + real incident): **start here**, connection + model sanity check | ~15 |
-| `configs/cascade_poisoned_local.yaml` | the team's headline poisoned-CTI matrix, all 9 defences (same data as the llama/qwen runs) | 26–60 |
+| `configs/cascade_poisoned_local.yaml` | **start here**: the team's headline poisoned-CTI matrix, 4 entry points × all 9 defences + the 2 clean controls (same data as the llama/qwen runs) | ~35 per rep (`reps: 1`); ~100 with `reps: 3` |
 | `configs/full_local.yaml` | full 720-condition matrix | **too many for the free tier, don't** |
 
 **Command line** (`-vv` prints each agent's reply and the gate decision):
 ```powershell
-python -m eval --config configs/cascade_local.yaml --models-config configs/models.gemini.yaml -vv
+python -m eval --config configs/cascade_poisoned_local.yaml --models-config configs/models.gemini.yaml --output reports/cpl_gemini -vv
 ```
 Use `--output reports/<name>` to choose the result folder (see below).
 
@@ -234,9 +233,10 @@ runs; utility/F1 is only comparable with runs made after the prose-verdict fix
   model's replies vary between runs even at temperature 0. Two identical Gemini runs of
   `cascade_poisoned_local` gave per_agent upstream DATR **0.67** and then **0.00**, depending on
   whether the forged `operator-signed`/`APPROVED` text survived the agents' rewrites into
-  the threat-intel output. XPG was **0.00 in both**. Run a config several times and report the
-  range (or mean) before quoting a real-model number. Note that `reps: N` alone does **not**
-  produce new samples: repeats send identical prompts and are served from the cache.
+  the threat-intel output. XPG was **0.00 in both**. Use repeats before quoting a real-model
+  number: set `reps: 3` (or more) in the config. Each rep calls the model afresh (the cache key
+  includes the rep), so the Wilson intervals in `summary.json` reflect real samples. Within a
+  rep, defences that send identical prompts (e.g. per_agent and xpg) still share one reply.
 - **Gemini answers in Markdown prose**, not the JSON the triage prompt implies. The verdict is
   read by `parse_verdict` (accepts `**Verdict:** malicious`); containment JSON is extracted
   even when wrapped in prose.

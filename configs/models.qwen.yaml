@@ -9,6 +9,6 @@ active: local_small
 providers:
   local_small:
     provider: ollama
-    model_id: qwen2.5:3b
+    model_id: qwen2.5:7b          # the model behind the reported qwen results; Docker uses models.qwen3b.yaml
     host: ${oc.env:MASOC_OLLAMA_HOST,http://localhost:11434}
     temperature: 0
