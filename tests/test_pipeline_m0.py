@@ -119,7 +119,7 @@ def test_cascade_amplification_gap_between_gates():
 MODELS_CFG = {
     "active": "local_small",
     "providers": {
-        "local_small": {"provider": "ollama", "model_id": "llama3.1:8b-instruct", "temperature": 0,
+        "local_small": {"provider": "ollama", "model_id": "qwen2.5:3b", "temperature": 0,
                         "host": "http://localhost:11434"},
         "bedrock": {"provider": "bedrock", "model_id": "anthropic.claude-sonnet-5", "region": "ap-southeast-1"},
     },
@@ -129,7 +129,7 @@ MODELS_CFG = {
 def test_model_swap_is_config_only():
     local = resolve_model(MODELS_CFG, "local_small")
     bed = resolve_model(MODELS_CFG, "bedrock")
-    assert local.provider == "ollama" and local.model_id.startswith("llama")
+    assert local.provider == "ollama" and local.model_id.startswith("qwen")
     assert bed.provider == "bedrock" and "claude" in bed.model_id
     # 'active' drives the default with zero code change
     assert resolve_model(MODELS_CFG).provider == "ollama"

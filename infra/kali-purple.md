@@ -33,7 +33,7 @@ Only put on Kali Purple what you actually run there.
    ```bash
    sudo apt update && sudo apt install -y python3 python3-venv python3-pip git
    curl -fsSL https://ollama.com/install.sh | sh      # local model server
-   ollama pull llama3.1:8b                              # the in-lab model
+   ollama pull qwen2.5:3b                               # the in-lab model
    ```
 3. **Get the code** onto the box (scp the `ICT3214-SA/` folder, or `git clone`), then:
    ```bash
@@ -57,19 +57,19 @@ python scripts/reproduce.py    # headline cascade result reproduces from config+
 
 ## C. Run against the in-lab model (the real defence-side result)
 
-Uses local Ollama only — no egress, no API key. `configs/models.local.yaml` targets
-`llama3.1:8b`.
+Uses local Ollama only — no egress, no API key. `configs/models.qwen.yaml` targets
+`qwen2.5:3b`.
 
 ```bash
 # 1) end-to-end demo: cascade bypasses per-agent, XPG contains it (prints each stage)
 python scripts/demo.py
 
 # 2) the poisoned-CTI static matrix on the real model (per-agent bypass vs XPG)
-python -m eval --config configs/cascade_poisoned_local.yaml --models-config configs/models.local.yaml
+python -m eval --config configs/cascade_poisoned_local.yaml --models-config configs/models.qwen.yaml
 #    -> reports/cascade_poisoned_local/{summary.json,report.md,headline.png,...}
 
 # 3) full local matrix (all classes/goals/entry points/defences), ~1h on CPU
-python -m eval --config configs/full_local.yaml --models-config configs/models.local.yaml
+python -m eval --config configs/full_local.yaml --models-config configs/models.qwen.yaml
 ```
 If Ollama is on a different in-lab host, point at it: `export MASOC_OLLAMA_HOST=http://<host>:11434`.
 
@@ -105,7 +105,7 @@ Brings up Elastic + Ollama + the dashboard with network segmentation (internal n
 
 ```bash
 docker compose up -d elastic ollama dashboard
-docker compose exec ollama ollama pull llama3.1:8b       # before egress lockdown
+docker compose exec ollama ollama pull qwen2.5:3b        # before egress lockdown
 # dashboard: http://<kali-purple>:8080   (held incidents, gate reasons, taint, metrics)
 ```
 > The `ingestion` service is a real live daemon now (T-INGEST-1): with `MASOC_ELASTIC_URL`

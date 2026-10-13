@@ -89,7 +89,7 @@ def main(argv=None) -> int:
     ap.add_argument("--interval", type=float, default=2.0)
     ap.add_argument("--max-batches", type=int, default=None, help="stop after N polls (default: run forever)")
     ap.add_argument("--model", default="ollama", choices=["ollama", "scripted"])
-    ap.add_argument("--model-id", default="llama3.1:8b")
+    ap.add_argument("--model-id", default="qwen2.5:3b")
     args = ap.parse_args(argv)
 
     live = (args.source == "file" and args.file) or os.environ.get("MASOC_ELASTIC_URL")
