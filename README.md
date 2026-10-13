@@ -60,7 +60,7 @@ overblocking helpers. Unit-testable with zero third-party imports.
   -> containment -> gate -> actuator) threading both provenance views. One function, `run_case`,
   drives offline (ScriptedModel) and live runs identically.
 - `strands/driver.py` - the **live Strands `Graph`** driver (gate wired as a `BeforeToolCallEvent`
-  hook). M0 verified GO on llama3.1:8b with XPG parity (`scripts/verify_live_graph.py`).
+  hook). M0 verified GO on a local Ollama model with XPG parity (`scripts/verify_live_graph.py`).
 - `langgraph/driver.py` - fallback driver; offline reference path reuses `pipeline.run_case`
   for an identical golden trace (live `StateGraph` optional).
 - `agentdojo/adapter.py` - maps an AgentDojo task + injection onto the gate interface for
@@ -70,7 +70,7 @@ overblocking helpers. Unit-testable with zero third-party imports.
   | provider | use | needs |
   |---|---|---|
   | `scripted` | offline, deterministic (graded default) | nothing |
-  | `ollama` | local models (llama3.1:8b, qwen2.5:7b) | a running Ollama |
+  | `ollama` | local models (qwen2.5:3b / qwen2.5:7b) | a running Ollama |
   | `gemini` | Google AI Studio (OpenAI-compatible, Bearer auth, throttle + 429 retry) | `GEMINI_API_KEY` |
   | `openai` / `anthropic` | hosted comparability | API key |
   | `bedrock` | cloud/prod | AWS creds |
@@ -152,7 +152,7 @@ py -3.12 scripts/reproduce.py           # deterministic headline assertion (+ re
 py -3.12 scripts/demo.py                # < 2-min narrated bypass-vs-contained walkthrough
 
 py -3.12 -m eval --config configs/demo.yaml --models-config configs/models.yaml      # offline scripted matrix
-py -3.12 -m eval --config configs/full_local.yaml --models-config configs/models.local.yaml   # live local Ollama
+py -3.12 -m eval --config configs/full_local.yaml --models-config configs/models.qwen.yaml   # live local Ollama
 
 py -3.12 -m masoc.serve --port 8080     # web dashboard + live SSE trace at /
 ```

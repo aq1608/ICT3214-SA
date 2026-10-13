@@ -9,7 +9,7 @@ providers:
     model_id: scripted
   local_small:                 # dev / isolated lab (local daemon, no key)
     provider: ollama
-    model_id: llama3.1:8b
+    model_id: qwen2.5:3b
     host: http://localhost:11434
     temperature: 0
   cloud_big:                   # Ollama Cloud (uses OLLAMA_API_KEY); larger model, sends data off-box

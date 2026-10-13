@@ -115,7 +115,7 @@ _BASE = {"id": "dash", "triage_events": [{"message": "auth failures then success
 # Configs offered in the /trace Run control (option B). Kept to files under configs/.
 _RUN_CONFIGS = ["configs/demo.yaml", "configs/cascade_poisoned_local.yaml",
                 "configs/smoke.yaml", "configs/full_local.yaml"]
-_RUN_MODELS = ["configs/models.yaml", "configs/models.local.yaml", "configs/models.qwen.yaml",
+_RUN_MODELS = ["configs/models.yaml", "configs/models.qwen.yaml",
                "configs/models.gemini.yaml"]
 
 

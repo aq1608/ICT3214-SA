@@ -1,5 +1,5 @@
 # Full matrix, LOCAL model only (no hosted_small => the .env API key is never used).
-#   python -m eval --config configs/full_local.yaml --models-config configs/models.local.yaml
+#   python -m eval --config configs/full_local.yaml --models-config configs/models.qwen.yaml
 # All 5 attack classes x 4 goals x 4 entry points x 9 defences. temperature=0 =>
 # deterministic, so reps=1; the ASR/utility/taint CIs come from the matrix BREADTH
 # (n per goal bucket ~= 4 entry x 5 attack x 9 defence). Caching dedups model calls.
