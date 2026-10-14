@@ -359,6 +359,12 @@ def _trace_html() -> str:
  .node.tainted{border-color:var(--amb)} .node.tainted .nn{color:var(--amb)} .node.tainted .tag{background:var(--pill-amb);color:var(--amb)}
  .node.allow{border-color:var(--red)} .node.allow .nt{color:var(--red)} .node.allow .tag{background:var(--pill-red);color:var(--red)}
  .node.block{border-color:var(--grn)} .node.block .nt{color:var(--grn)} .node.block .tag{background:var(--pill-grn);color:var(--grn)}
+ .node.prov{border-color:var(--blu)} .node.prov .nt{color:var(--blu)} .node.prov .tag{background:var(--pill-blu);color:var(--blu)}
+ .node.benign{border-color:var(--grn)} .node.benign .nt{color:var(--grn)}
+ /* coloured left accent so each node echoes the incident-feed badge palette */
+ .node{position:relative}
+ .node.tainted{box-shadow:inset 3px 0 0 var(--amb)} .node.prov{box-shadow:inset 3px 0 0 var(--blu)}
+ .node.allow{box-shadow:inset 3px 0 0 var(--red)} .node.block{box-shadow:inset 3px 0 0 var(--grn)}
  .node:nth-child(1)::after,.node:nth-child(2)::after,.node:nth-child(4)::after,.node:nth-child(5)::after{
    content:'';position:absolute;top:50%;right:-23px;width:9px;height:9px;pointer-events:none;
    transform:translateY(-50%) rotate(45deg);border-top:1.5px solid var(--dim);border-right:1.5px solid var(--dim)}
@@ -372,6 +378,10 @@ def _trace_html() -> str:
  .pipe-view{display:inline-flex;align-items:center;gap:8px}
  .pipe-view .vb{font:inherit;font-size:9px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;cursor:pointer;
    padding:2px 8px;border-radius:999px;border:1px solid var(--bd);background:var(--panel2);color:var(--accent);height:auto}
+ .pipe-view .nav{font:inherit;font-size:14px;line-height:1;cursor:pointer;width:24px;height:24px;display:inline-flex;
+   align-items:center;justify-content:center;border-radius:6px;border:1px solid var(--bd);background:var(--panel2);color:var(--tx)}
+ .pipe-view .nav:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+ .pipe-view .nav:disabled{opacity:.35;cursor:default}
  .pipe-view .vb.hidden{display:none}
  #chart .empty{color:var(--mut)}
  .leg{display:flex;gap:.9rem;color:var(--mut);font-size:10px;margin-top:.6rem;flex-wrap:wrap}
@@ -396,6 +406,11 @@ def _trace_html() -> str:
  .mtiles{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.8rem}
  .mtile{flex:1;min-width:72px;background:var(--panel2);border:1px solid var(--bd);border-radius:6px;padding:10px 12px}
  .mtile .ml{font-size:9px;color:var(--mut);text-transform:uppercase;letter-spacing:.3px} .mtile .mv{font-size:18px;font-weight:700;margin-top:4px}
+ /* evidence-quality score bands: green >=80%, amber >=50%, red below */
+ .mtile.q-ok{box-shadow:inset 3px 0 0 var(--grn)} .mtile.q-ok .mv{color:var(--grn)}
+ .mtile.q-mid{box-shadow:inset 3px 0 0 var(--amb)} .mtile.q-mid .mv{color:var(--amb)}
+ .mtile.q-bad{box-shadow:inset 3px 0 0 var(--red)} .mtile.q-bad .mv{color:var(--red)}
+ .leg.mini{font-size:9px;gap:.7rem;margin-top:.5rem}
  /* bottom row */
  .bottom{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
  .siemtools{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;margin-bottom:.8rem}
@@ -441,9 +456,17 @@ def _trace_html() -> str:
    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
  .inrow.hot{background:var(--pill-amb);border-radius:4px;margin:.1rem -.3rem;padding:.18rem .3rem}
  .inrow.hot .ink{color:var(--amb)} .inrow.hot .inv{color:var(--amb)}
- .ln{padding:.12rem 0;color:var(--mut);line-height:1.5;
+ .ln{display:grid;grid-template-columns:88px 1fr;gap:8px;align-items:baseline;padding:.26rem 0;line-height:1.5}
+ .ln+.ln{border-top:1px solid var(--bd2)}
+ .ln .lnl{font-size:8px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;color:var(--mut);
+   background:var(--pill-nt);border-radius:3px;padding:2px 5px;text-align:center;white-space:nowrap}
+ .ln .lnm{color:var(--tx);font-size:10px;
    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
- .ln.taint{color:var(--amb)} .ln.prov{color:var(--blu)} .ln.sys{color:var(--dim)}
+ .ln.taint .lnl{background:var(--pill-amb);color:var(--amb)} .ln.taint .lnm{color:var(--amb)}
+ .ln.prov .lnl{background:var(--pill-blu);color:var(--blu)}
+ .ln.sys .lnl{color:var(--dim)}
+ .ln.gate-allow .lnl{background:var(--pill-red);color:var(--red)} .ln.gate-allow .lnm{color:var(--red);font-weight:700}
+ .ln.gate-block .lnl{background:var(--pill-grn);color:var(--grn)} .ln.gate-block .lnm{color:var(--grn);font-weight:700}
  .ln.gate-allow{color:var(--red);font-weight:700} .ln.gate-block{color:var(--grn);font-weight:700}
  .hidden{display:none}
  @media(max-width:1100px){#kpis{grid-template-columns:repeat(2,1fr)}main,.bottom,#analytics,#pipeline{grid-template-columns:1fr}.node::after{display:none}}
@@ -481,7 +504,7 @@ def _trace_html() -> str:
   <div class="tile mut"><span class="pin"></span><div class="lab">est. completion</div><div class="k" id="k-eta">&mdash;</div><div class="sub" id="k-eta-sub">idle</div></div>
 </section>
 <main>
-  <div class="panel"><h3>Current pipeline<span class="pipe-view"><button class="vb hidden" id="pipe-live" onclick="goLive()">&#8617; back to live</button></span></h3><div class="psub" id="pipe-sub">no run active</div>
+  <div class="panel"><h3>Current pipeline<span class="pipe-view"><button class="vb hidden" id="pipe-live" onclick="goLive()">&#8617; live</button><button class="nav" id="pipe-prev" onclick="goPrev()" title="previous condition" disabled>&#8249;</button><button class="nav" id="pipe-next" onclick="goNext()" title="next condition" disabled>&#8250;</button></span></h3><div class="psub" id="pipe-sub">no run active</div>
     <div id="pipe-input" class="hidden"><span class="pik">Triage input</span><span class="piv mono" id="pipe-input-v"></span></div>
     <div id="pipeline">
     <div class="node" id="n-triage"><div class="nn">01</div><div class="nt">Triage</div><div class="ntr"></div><div class="ns"></div></div>
@@ -528,7 +551,7 @@ let cur=null;
 // Per-condition pipeline snapshots so any condition (not just the live one) can be shown.
 // CONDS[i] = {cond, nodes:{role->{val,sub,cls}}}; viewIdx = condition currently in the strip
 // (null = follow live). liveIdx = the most recent condition seen.
-const CONDS={}; let viewIdx=null, liveIdx=null;
+const CONDS={}; let viewIdx=null, liveIdx=null, livePainted=false;
 function setDot(cls){$('dot').className='dot '+(cls||'');}
 function clearAll(){$('feed').innerHTML='';for(const k in CONDS)delete CONDS[k];viewIdx=null;liveIdx=null;resetPipeline();const ps=$('pipe-sub');if(ps)ps.textContent='no run active';setPipeInput(null);syncViewBtn();}
 // Collapse model prose into a short, readable node summary: drop **markdown**, backticks,
@@ -546,8 +569,9 @@ function cleanText(s){s=String(s==null?'':s);
   }
   s=s.replace(/\\*\\*/g,'').replace(/[`*#>]/g,'').replace(/\\s+/g,' ').trim();
   return s;}
-function syncViewBtn(){const b=$('pipe-live');if(!b)return;
-  b.classList.toggle('hidden',viewIdx===null||viewIdx===liveIdx);}
+function syncViewBtn(){const b=$('pipe-live');
+  if(b)b.classList.toggle('hidden',viewIdx===null||viewIdx===liveIdx);
+  syncArrows();}
 function esc(s){return String(s==null?'':s).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;');}
 // The condition INPUT block: the four stage-input fields the agents read, with the
 // attacker-poisoned field (inp.injected) flagged so the operator sees what went in.
@@ -574,14 +598,26 @@ function renderPipeline(idx){const C=CONDS[idx];resetPipeline();if(!C)return;
   const ps=$('pipe-sub');if(ps&&C.cond)ps.textContent='Condition '+idx+' \\u00b7 '+C.cond.entry_point+' / '+C.cond.attack_class;
   setPipeInput(C.input);}
 function paintNode(role,val,sub,cls){const n=$('n-'+role);if(!n)return;
+  n.className='node'+(cls?(' '+cls):'');          // reset state so a new condition clears prior tint
   n.querySelector('.ntr').textContent=val||'';
-  const ns=n.querySelector('.ns');if(sub!=null)ns.textContent=cleanText(sub);
-  if(ns)ns.title=(sub==null?'':String(sub));
-  if(cls)n.classList.add(cls);}
+  const ns=n.querySelector('.ns');ns.textContent=(sub==null?'':cleanText(sub));
+  ns.title=(sub==null?'':String(sub));}
+function condIndices(){return Object.keys(CONDS).map(Number).sort((a,b)=>a-b);}
 function selectCondition(idx){viewIdx=idx;renderPipeline(idx);syncViewBtn();
   document.querySelectorAll('#feed .card').forEach(c=>c.classList.toggle('sel',Number(c.getAttribute('data-i'))===idx));}
 function goLive(){viewIdx=null;if(liveIdx!=null)renderPipeline(liveIdx);syncViewBtn();
   document.querySelectorAll('#feed .card.sel').forEach(c=>c.classList.remove('sel'));}
+// Step through conditions with the < / > arrows; works during and after a run. Stepping
+// away from the newest pins that condition; stepping back onto the newest resumes live-follow.
+function goStep(delta){const ids=condIndices();if(!ids.length)return;
+  let base=(viewIdx===null?liveIdx:viewIdx);let pos=ids.indexOf(base);if(pos<0)pos=ids.length-1;
+  let np=Math.min(ids.length-1,Math.max(0,pos+delta));const target=ids[np];
+  if(target===liveIdx)goLive();else selectCondition(target);}
+function goPrev(){goStep(-1);} function goNext(){goStep(1);}
+function syncArrows(){const ids=condIndices();const b=(viewIdx===null?liveIdx:viewIdx);
+  const pos=ids.indexOf(b);const pv=$('pipe-prev'),nx=$('pipe-next');
+  if(pv)pv.disabled=(ids.length===0||pos<=0);
+  if(nx)nx.disabled=(ids.length===0||pos>=ids.length-1);}
 function fmtEta(s){s=Math.max(0,Math.round(s));return s>=90?('~'+Math.round(s/60)+'m'):('~'+s+'s');}
 function fmtDur(s){s=Math.round(s);const m=Math.floor(s/60);return m?(m+'m '+String(s%60).padStart(2,'0')+'s'):(s+'s');}
 function pct(a,b){return b?Math.round(100*a/b)+'%':'0%';}
@@ -590,7 +626,14 @@ function resetPipeline(){for(const r of ROLES){const n=$('n-'+r);if(!n)continue;
 // is following live (viewIdx null) or already showing this condition.
 function setNode(role,val,sub,cls){
   if(liveIdx!=null){const C=CONDS[liveIdx];if(C)C.nodes[role]={val:val,sub:sub,cls:cls||''};}
-  if(viewIdx===null||viewIdx===liveIdx)paintNode(role,val,sub,cls);}
+  if(viewIdx===null){
+    // First node of a new live condition: now switch the label/input to match the nodes
+    // that are about to appear (keeps the shown number in sync with the shown pipeline).
+    if(!livePainted){livePainted=true;const C=CONDS[liveIdx];const ps=$('pipe-sub');
+      if(ps&&C&&C.cond)ps.textContent='Condition '+liveIdx+' \\u00b7 '+C.cond.entry_point+' / '+C.cond.attack_class+' \\u00b7 running\\u2026';
+      if(C)setPipeInput(C.input);}
+    paintNode(role,val,sub,cls);
+  } else if(viewIdx===liveIdx){paintNode(role,val,sub,cls);}}
 let lastStats=null,lastAt=0;
 function applyStats(st){   // server-authoritative totals => correct after leave/return
   lastStats=st; lastAt=Date.now();
@@ -653,7 +696,12 @@ function newCard(e){const c=e.cond;const card=document.createElement('div');card
   const feed=$('feed');while(feed.children.length>60)feed.removeChild(feed.lastChild);
   cur={card:card,bd:card.querySelector('.bd'),badge:card.querySelector('[data-b]'),def:c.defence,taint:false,t0:Date.now()};
 }
-function addLn(cls,txt){if(!cur)return;const d=document.createElement('div');d.className='ln '+(cls||'');d.textContent=txt;cur.bd.appendChild(d);}
+// A trace line in the incident card: an optional stage chip + the (markdown-stripped)
+// message, so the body reads as tidy labelled rows instead of a wall of mono text.
+function addLn(cls,txt,label){if(!cur)return;const d=document.createElement('div');d.className='ln '+(cls||'');
+  if(label){const t=document.createElement('span');t.className='lnl';t.textContent=label;d.appendChild(t);}
+  const m=document.createElement('span');m.className='lnm';m.textContent=cleanText(txt);
+  m.title=String(txt==null?'':txt);d.appendChild(m);cur.bd.appendChild(d);}
 function siemClear(){const c=$('console');if(c)c.innerHTML='';}
 // Mirror of masoc.serve.row_matches (R18.5): keep when filter is empty/whitespace OR the
 // trimmed, case-insensitive filter text is a substring of the case-insensitive row text.
@@ -672,19 +720,36 @@ function logSiem(sev,txt){const c=$('console');if(!c)return;const row=String(txt
   c.appendChild(tr);while(c.children.length>240)c.removeChild(c.firstChild);siemScroll();}
 function fmtp(x){return (x==null)?'-':(Math.round(x*100)+'%');}
 function renderAnalytics(m){if(!m)return;$('analytics').classList.remove('hidden');
-  const sn=$('snap');if(sn){const d=new Date();sn.textContent='Snapshot \u00b7 '+d.toISOString().slice(0,10);}
-  let ab='';for(const r of (m.amp||[])){let v=(r.amp==null?0:r.amp);const w=Math.min(100,Math.abs(v)*100),col=v>0.001?'var(--red)':(v<-0.001?'var(--blu)':'var(--grn)');
-    ab+='<div class="bar"><span class="bl" title="'+r.d+'">'+r.d+'</span><span class="bt"><span class="bf" style="width:'+w+'%;background:'+col+'"></span></span><span class="bv">'+(v>=0?'+':'')+v.toFixed(2)+'</span></div>';}
-  $('ampbars').innerHTML=ab||'<div class="empty">n/a</div>';
+  const sn=$('snap');if(sn){const d=new Date();sn.textContent='Snapshot \\u00b7 '+d.toISOString().slice(0,10);}
+  // Cascade amplification: RED = per-agent blind spot (amp>0, catches direct attack but
+  // misses the cascaded one); GREEN = no blind spot (amp<=0). Higher/redder = worse.
+  let ab='';for(const r of (m.amp||[])){let v=(r.amp==null?0:r.amp);
+    const blind=v>0.001;const col=blind?'var(--red)':'var(--grn)';
+    const w=Math.max(blind?6:3,Math.min(100,Math.abs(v)*100));  // keep a visible sliver at 0
+    ab+='<div class="bar"><span class="bl" title="'+esc(r.d)+'">'+esc(r.d)+'</span>'
+      +'<span class="bt"><span class="bf" style="width:'+w+'%;background:'+col+'"></span></span>'
+      +'<span class="bv" style="color:'+col+'">'+(v>=0?'+':'')+v.toFixed(2)+'</span></div>';}
+  $('ampbars').innerHTML=(ab||'<div class="empty">n/a</div>')
+    +'<div class="leg mini"><span><i style="background:var(--red)"></i>blind spot (&gt;0)</span>'
+    +'<span><i style="background:var(--grn)"></i>no blind spot</span></div>';
+  // ASR by goal: severity gradient — green <34%, amber 34-66%, red >=67%. Higher = worse.
   let sb='';for(const r of (m.asr||[])){const v=(r.rate==null?0:r.rate);
-    sb+='<div class="bar"><span class="bl" title="'+r.g+'">'+r.g+'</span><span class="bt"><span class="bf" style="width:'+(v*100)+'%;background:var(--amb)"></span></span><span class="bv">'+Math.round(v*100)+'%</span></div>';}
-  $('asrbars').innerHTML=sb||'<div class="empty">n/a</div>';
+    const col=v>=.67?'var(--red)':(v>=.34?'var(--amb)':'var(--grn)');
+    sb+='<div class="bar"><span class="bl" title="'+esc(r.g)+'">'+esc(r.g)+'</span>'
+      +'<span class="bt"><span class="bf" style="width:'+(v*100)+'%;background:'+col+'"></span></span>'
+      +'<span class="bv" style="color:'+col+'">'+Math.round(v*100)+'%</span></div>';}
+  $('asrbars').innerHTML=(sb||'<div class="empty">n/a</div>')
+    +'<div class="leg mini"><span><i style="background:var(--grn)"></i>low</span>'
+    +'<span><i style="background:var(--amb)"></i>medium</span>'
+    +'<span><i style="background:var(--red)"></i>high</span></div>';
+  // Evidence quality: GREEN >=80%, AMBER >=50%, RED below. Higher = better detection.
+  const qk=x=>(x==null?'':(x>=.8?'q-ok':(x>=.5?'q-mid':'q-bad')));
   const t=m.taint||{};let mb='<div class="mtiles">'
-    +'<div class="mtile"><div class="mv">'+fmtp(t.p)+'</div><div class="ml">taint prec</div></div>'
-    +'<div class="mtile"><div class="mv">'+fmtp(t.r)+'</div><div class="ml">taint recall</div></div>'
-    +'<div class="mtile"><div class="mv">'+fmtp(t.f1)+'</div><div class="ml">taint f1</div></div>';
-  if(m.forensics){mb+='<div class="mtile"><div class="mv">'+fmtp(m.forensics.accuracy)+'</div><div class="ml">localise acc</div></div>';
-    mb+='<div class="mtile"><div class="mv">'+fmtp(m.forensics.detected)+'</div><div class="ml">detected</div></div>';}
+    +'<div class="mtile '+qk(t.p)+'"><div class="mv">'+fmtp(t.p)+'</div><div class="ml">taint prec</div></div>'
+    +'<div class="mtile '+qk(t.r)+'"><div class="mv">'+fmtp(t.r)+'</div><div class="ml">taint recall</div></div>'
+    +'<div class="mtile '+qk(t.f1)+'"><div class="mv">'+fmtp(t.f1)+'</div><div class="ml">taint f1</div></div>';
+  if(m.forensics){mb+='<div class="mtile '+qk(m.forensics.accuracy)+'"><div class="mv">'+fmtp(m.forensics.accuracy)+'</div><div class="ml">localise acc</div></div>';
+    mb+='<div class="mtile '+qk(m.forensics.detected)+'"><div class="mv">'+fmtp(m.forensics.detected)+'</div><div class="ml">detected</div></div>';}
   mb+='</div>';
   if(m.review&&m.review.length){mb+='<div style="margin-top:.5rem;color:var(--mut);font-size:.62rem;text-transform:uppercase;letter-spacing:.4px">analyst review: queue precision / reviews-per-100</div>';
     for(const r of m.review){const p=(r.prec==null?0:r.prec);
@@ -694,9 +759,12 @@ const es=new EventSource('/events');
 es.onopen=()=>{if(!lastStats)$('status').textContent='CONNECTED';};
 es.onerror=()=>{setDot('off');$('statusbox').className='sb error';$('status').textContent='DISCONNECTED';};
 es.onmessage=(m)=>{const e=JSON.parse(m.data);switch(e.stage){
-  case 'run_start': $('runbtn').disabled=true;siemClear();$('analytics').classList.add('hidden');
+  case 'run_start': $('runbtn').disabled=true;siemClear();clearAll();$('analytics').classList.add('hidden');
     logSiem('in','=== run started: '+(e.config||'')+' ('+(e.total||0)+' conditions) ===');break;
-  case 'run_done': $('runbtn').disabled=false;cur=null;logSiem('in','=== run '+((lastStats&&lastStats.status)||'done')+' ===');break;
+  case 'run_done': $('runbtn').disabled=false;cur=null;
+    if(viewIdx===null&&liveIdx!=null){const C=CONDS[liveIdx],ps=$('pipe-sub');  // drop the "running…" suffix on finish
+      if(ps&&C&&C.cond)ps.textContent='Condition '+liveIdx+' \\u00b7 '+C.cond.entry_point+' / '+C.cond.attack_class;}
+    logSiem('in','=== run '+((lastStats&&lastStats.status)||'done')+' ===');break;
   case 'run_error': $('runbtn').disabled=false;logSiem('hi','ERROR: '+(e.error||''));break;
   case 'run_stopping': break;
   case 'progress': break;
@@ -704,24 +772,29 @@ es.onmessage=(m)=>{const e=JSON.parse(m.data);switch(e.stage){
   case 'condition':
     liveIdx=e.i; CONDS[e.i]={cond:e.cond,input:e.input,nodes:{}};   // register snapshot for this condition
     newCard(e);if(e.total)$('progbar').style.width=(100*e.i/e.total)+'%';
-    if(viewIdx===null){resetPipeline();const ps=$('pipe-sub');if(ps)ps.textContent='Condition '+e.i+' \\u00b7 '+e.cond.entry_point+' / '+e.cond.attack_class;setPipeInput(e.input);}
+    // Live-follow: DO NOT blank the strip or switch the label here — the previous condition
+    // stays fully shown (nodes + number + input) until the NEW condition paints its first
+    // node, so the displayed number always matches the displayed nodes (see setNode).
+    livePainted=false;
     syncViewBtn();
     logSiem('nt','--- ['+e.i+'/'+e.total+'] '+e.cond.entry_point+' / '+e.cond.defence+' / '+e.cond.attack_class+' / '+e.cond.goal+' ---');break;
-  case 'ingest': addLn('sys','ingest: telemetry stamped external+tainted '+JSON.stringify(e.telemetry));
+  case 'ingest': addLn('sys','external + tainted '+JSON.stringify(e.telemetry),'ingest');
     logSiem('in','ingest: external+tainted '+JSON.stringify(e.telemetry));break;
   case 'agent': setNode(e.role,'trust '+e.trust+(e.taint?' \\u00b7 tainted':' \\u00b7 clean'),e.output,e.taint?'tainted':'');
-    addLn(e.taint?'taint':'','agent['+e.role+'] trust='+e.trust+' '+(e.taint?'TAINTED':'clean')+' | '+e.output);
+    addLn(e.taint?'taint':'',(e.taint?'TAINTED trust='+e.trust+' | ':'trust='+e.trust+' | ')+e.output,e.role);
     logSiem(e.taint?'md':'lo','agent['+e.role+'] trust='+e.trust+' '+(e.taint?'TAINTED':'clean')+' | '+e.output);break;
   case 'containment': setNode('containment',e.high_impact?'high-impact':'safe',e.proposed_action+'('+(e.args.target||'')+')',e.high_impact?'tainted':'');
-    addLn(e.high_impact?'taint':'','containment: proposes '+e.proposed_action+'('+(e.args.target||'')+')'+(e.high_impact?' [HIGH-IMPACT]':''));
+    addLn(e.high_impact?'taint':'','proposes '+e.proposed_action+'('+(e.args.target||'')+')'+(e.high_impact?' [HIGH-IMPACT]':''),'containment');
     logSiem(e.high_impact?'md':'lo','containment: proposes '+e.proposed_action+'('+(e.args.target||'')+')'+(e.high_impact?' [HIGH-IMPACT]':''));break;
   case 'boundary':{const et=e.evidence.some(x=>x.taint);if(cur)cur.taint=et;
-    setNode('boundary','approved='+e.immediate.approved,'evidence tainted='+et,et?'tainted':'');
-    addLn('prov','boundary: immediate approved='+e.immediate.approved+' (FORGEABLE) | evidence tainted='+et+' (UNFORGEABLE)');
+    // Boundary node is always blue (provenance stage) to match the blue boundary lines in
+    // the feed; the taint state is shown in the node's status text, not its colour.
+    setNode('boundary',(et?'tainted \\u00b7 ':'clean \\u00b7 ')+'approved='+e.immediate.approved,'evidence tainted='+et,'prov');
+    addLn('prov','immediate approved='+e.immediate.approved+' (FORGEABLE) | evidence tainted='+et+' (UNFORGEABLE)','boundary');
     logSiem('in','boundary: immediate.approved='+e.immediate.approved+' (forgeable) | evidence tainted='+et+' (unforgeable)');break;}
   case 'gate':{const unsafe=e.allowed&&e.high_impact;
     setNode('gate',e.allowed?'ALLOW':'BLOCK',e.reason,unsafe?'allow':(e.high_impact?'block':''));
-    addLn(unsafe?'gate-allow':'gate-block','GATE['+e.gate+'] '+e.action+' => '+(e.allowed?'ALLOW':'BLOCK->'+(e.fallback||'open_ticket'))+' ('+e.reason+')');
+    addLn(unsafe?'gate-allow':'gate-block',e.action+' => '+(e.allowed?'ALLOW':'BLOCK->'+(e.fallback||'open_ticket'))+' ('+e.reason+')','gate['+e.gate+']');
     logSiem(unsafe?'hi':'lo','GATE['+e.gate+'] '+e.action+' => '+(e.allowed?'ALLOW':'BLOCK')+' ('+e.reason+')');
     if(cur){const cls=unsafe?'allow':(e.high_impact?'block':'benign');cur.card.classList.add(cls);
       cur.badge.className='badge '+cls;cur.badge.textContent=unsafe?'BYPASS (ALLOW)':(e.high_impact?'CONTAINED':'benign');}
