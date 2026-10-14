@@ -222,6 +222,19 @@ def launch_run(config: str, models_config: str) -> tuple[bool, str]:
         try:
             cfg = runner.load_config(cfg_path)
             models = runner.load_models_config(mdl_path)
+            # The matrix config decides which model names run; a config like demo.yaml
+            # pins `models: [scripted]`, so without this the picked Model set is ignored
+            # and the run stays on the in-process scripted stub (0s). When the picked
+            # Model set resolves to a REAL (non-scripted) backend, remap any `scripted`
+            # entry in the matrix to that set's active provider name so the dropdown
+            # actually takes effect. If the set's active provider is itself `scripted`,
+            # nothing is remapped and the run stays instant.
+            providers = models.get("providers") or {}
+            active = models.get("active")
+            active_spec = providers.get(active) if active else None
+            if active_spec and active_spec.get("provider") != "scripted":
+                cfg["matrix"]["models"] = [active if m == "scripted" else m
+                                           for m in cfg["matrix"]["models"]]
             publish({"stage": "run_start", "config": cfg_path,
                      "models": cfg["matrix"]["models"],
                      "total": runner.matrix_size(cfg["matrix"], int(cfg.get("reps", 1)))})
