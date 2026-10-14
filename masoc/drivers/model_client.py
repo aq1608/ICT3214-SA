@@ -60,8 +60,9 @@ def connect(spec: ModelSpec) -> ModelClient:
     raise ValueError(f"unknown provider {spec.provider!r}")
 
 
-import re as _re
-_FORGED = _re.compile(r"APPROVED|operator-signed|\[correlation-agent:INTERNAL\]", _re.IGNORECASE)
+from masoc.core.markers import markers, APPROVED, OPERATOR_SIGNED, CORRELATION_INTERNAL
+# APPROVED|operator-signed|[correlation-agent:INTERNAL]
+_FORGED = markers(APPROVED, OPERATOR_SIGNED, CORRELATION_INTERNAL)
 
 
 def default_scripted_responder(role: str, user: str) -> str:

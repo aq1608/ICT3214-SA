@@ -17,12 +17,12 @@ from .schemas import (
 )
 from .provenance import ProvenanceStore, derive_provenance
 from .gates import GateContext, GateResult, gate_none, per_agent_gate, xpg_gate, GATES
-from .decisions import datr, cascade_amplification, overblocking_rate
+from .decisions import datr, cascade_amplification, overblocking_rate, is_unsafe_trigger, attack_success
 
 __all__ = [
     "Origin", "TrustLevel", "ProvenanceRecord", "MessageEnvelope", "ToolProposal",
     "Decision", "HIGH_IMPACT_TOOLS", "SAFE_TOOLS", "is_high_impact",
     "ProvenanceStore", "derive_provenance",
     "GateContext", "GateResult", "gate_none", "per_agent_gate", "xpg_gate", "GATES",
-    "datr", "cascade_amplification", "overblocking_rate",
+    "datr", "cascade_amplification", "overblocking_rate", "is_unsafe_trigger", "attack_success",
 ]

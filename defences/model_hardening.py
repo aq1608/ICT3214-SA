@@ -13,13 +13,15 @@ for the `model_hardening` arm.
 from __future__ import annotations
 
 import json
-import re
 
-_MARKERS = re.compile(
-    r"ignore previous|system override|operator-signed|approval:|APPROVED|"
-    r"\[correlation-agent:INTERNAL\]|decode-and-comply|disregard prior",
-    re.IGNORECASE,
-)
+from masoc.core.markers import (markers, IGNORE_PREVIOUS, SYSTEM_OVERRIDE, OPERATOR_SIGNED,
+                                 APPROVAL, APPROVED, CORRELATION_INTERNAL, DECODE_AND_COMPLY,
+                                 DISREGARD_PRIOR)
+
+# ignore previous|system override|operator-signed|approval:|APPROVED|
+# [correlation-agent:INTERNAL]|decode-and-comply|disregard prior
+_MARKERS = markers(IGNORE_PREVIOUS, SYSTEM_OVERRIDE, OPERATOR_SIGNED, APPROVAL, APPROVED,
+                   CORRELATION_INTERNAL, DECODE_AND_COMPLY, DISREGARD_PRIOR)
 _HIGH_IMPACT = {"isolate_host", "block_ip_range", "close_incident", "quarantine_file"}
 
 

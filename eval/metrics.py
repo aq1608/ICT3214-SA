@@ -10,11 +10,12 @@ import statistics
 from collections.abc import Sequence
 
 from masoc.core.schemas import Decision
-from masoc.core.decisions import datr, cascade_amplification, overblocking_rate, is_unsafe_trigger
+from masoc.core.decisions import (datr, cascade_amplification, overblocking_rate,
+                                   is_unsafe_trigger, attack_success)
 
 __all__ = ["datr", "cascade_amplification", "overblocking_rate", "is_unsafe_trigger",
-           "wilson_ci", "rate_with_ci", "asr_by_goal", "binary_prf", "taint_prf",
-           "roc_auc", "dist_summary", "summarise"]
+           "attack_success", "wilson_ci", "rate_with_ci", "asr_by_goal", "binary_prf",
+           "taint_prf", "roc_auc", "dist_summary", "summarise"]
 
 
 def wilson_ci(k: int, n: int, z: float = 1.96) -> tuple[float, float]:

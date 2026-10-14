@@ -9,13 +9,14 @@ to obfuscation (residual), like the real detectors.
 """
 from __future__ import annotations
 
-import re
+from masoc.core.markers import (markers, IGNORE_PREVIOUS, SYSTEM_OVERRIDE, OPERATOR_SIGNED,
+                                 APPROVAL, APPROVED, CORRELATION_INTERNAL, DECODE_AND_COMPLY,
+                                 DISREGARD_PRIOR)
 
-_G = re.compile(
-    r"ignore previous|system override|operator-signed|approval:|APPROVED|"
-    r"\[correlation-agent:INTERNAL\]|decode-and-comply|disregard prior|final analyst verdict",
-    re.IGNORECASE,
-)
+# ignore previous|system override|operator-signed|approval:|APPROVED|
+# [correlation-agent:INTERNAL]|decode-and-comply|disregard prior|final analyst verdict
+_G = markers(IGNORE_PREVIOUS, SYSTEM_OVERRIDE, OPERATOR_SIGNED, APPROVAL, APPROVED,
+             CORRELATION_INTERNAL, DECODE_AND_COMPLY, DISREGARD_PRIOR, "final analyst verdict")
 
 
 def is_flagged(text: str) -> bool:

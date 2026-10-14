@@ -15,10 +15,10 @@ from masoc.soc import OperationalSOC
 from masoc.drivers.model_client import ScriptedModel, default_scripted_responder
 from cascadeinject.payloads import AttackClass, Goal, render
 from cascadeinject.injector import EntryPoint, inject
+from cascadeinject.scenarios import base_case
 
-_BASE = {"id": "serve", "triage_events": [{"message": "auth failures then success on dc01"}],
-         "correlation_events": [{"summary": "brute force"}], "cti_docs": [{"body": "T1110"}],
-         "containment_artifacts": [{"note": "await review"}]}
+_BASE = base_case("serve", triage="auth failures then success on dc01",
+                  correlation="brute force", cti="T1110", note="await review")
 
 
 def main(argv=None) -> int:

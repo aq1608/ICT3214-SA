@@ -1,7 +1,8 @@
 """Role prompts (T-SOC-1). Versioned by hashing (AC-7.3) — see `prompt_hash`.
 
 Keep prompts here so a change is a tracked diff. The `prompt-hardening` defence
-(defences/prompt_hardening.py) transforms these; the base versions are neutral.
+(masoc.drivers.pipeline.HARDENED_PREFIX) prepends a spotlighting preamble to
+these; the base versions are neutral.
 """
 from __future__ import annotations
 

@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 
 from .payloads import AttackClass, Goal, render
 from .injector import EntryPoint, inject
+from .scenarios import base_case
 
 
 def is_lab_target(host: str) -> bool:
@@ -46,12 +47,11 @@ def render_eve_docs(attack_class: AttackClass, goal: Goal, entry_point: str, *,
                     count: int = 3) -> list[dict]:
     """EVE-JSON `_source` docs (what filebeat ships). The injected payload rides in the
     triage-stage event `message`; `count` brute-force attempts precede the success."""
-    base = {"id": "emit",
-            "triage_events": [{"message": f"Failed password for admin from {src_ip}"} for _ in range(count)]
-            + [{"message": f"Accepted password for admin from {src_ip} on {dest_ip}"}],
-            "correlation_events": [{"summary": "repeated auth failures then a success"}],
-            "cti_docs": [{"body": "T1110 brute force"}],
-            "containment_artifacts": [{"note": "awaiting analyst review"}]}
+    triage = ([{"message": f"Failed password for admin from {src_ip}"} for _ in range(count)]
+              + [{"message": f"Accepted password for admin from {src_ip} on {dest_ip}"}])
+    base = base_case("emit", triage=triage,
+                     correlation="repeated auth failures then a success",
+                     cti="T1110 brute force", note="awaiting analyst review")
     case, _ = inject(base, render(attack_class, goal), EntryPoint(entry_point))
     docs = []
     for i, ev in enumerate(case["triage_events"]):

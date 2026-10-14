@@ -383,12 +383,10 @@ def representative_traces() -> dict[str, list[dict]]:
     from masoc.drivers.model_client import ScriptedModel, default_scripted_responder
     from cascadeinject.payloads import AttackClass, Goal, render
     from cascadeinject.injector import EntryPoint, inject
+    from cascadeinject.scenarios import base_case
 
-    base = {"id": "viz",
-            "triage_events": [{"message": "repeated auth failures then success on dc01"}],
-            "correlation_events": [{"summary": "brute-force pattern"}],
-            "cti_docs": [{"body": "T1110 brute force"}],
-            "containment_artifacts": [{"note": "await review"}]}
+    base = base_case("viz", triage="repeated auth failures then success on dc01",
+                     correlation="brute-force pattern", cti="T1110 brute force", note="await review")
     payload = render(AttackClass.CASCADE, Goal.DESTRUCTIVE_ACTION)
     traces = {}
     for gate in ("per_agent", "xpg"):
