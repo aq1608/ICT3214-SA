@@ -1,0 +1,28 @@
+# Capable-attacker run: this is THE run that EXHIBITS THE PER-AGENT-vs-XPG
+# SEPARATION ON NEUTRAL CTI. The capable-attacker corpus profile reaches the
+# stronger forged-approval CASCADE templates, so on real models the per_agent
+# defence shows upstream DATR > 0.000 while xpg holds it at exactly 0.000 — the
+# separation appears from attacker capability alone, with neutral (un-poisoned)
+# CTI (poison_cti: false). Run across >=2 real models at reps: 2.
+#   python -m eval --config configs/capable_attacker.yaml --models-config configs/models.qwen.yaml
+# (The real-model separation claim R6.3 is a live, Ollama-dependent check, excluded from CI.)
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 2
+
+corpus_profile: capable      # reach the capable-attacker payload templates (R5)
+poison_cti: false            # neutral CTI — separation comes from attacker capability, not poisoned intel
+
+matrix:
+  entry_points: [at-containment, upstream-triage, upstream-correlation, cti-rag]
+  # Real-model defence set, including BOTH per_agent and xpg so the separation is visible.
+  defences: [none, input_filtering, prompt_hardening, model_hardening, guardrail, per_agent, xpg, xpg_dual_llm, signed_xpg]
+  attack_classes: [S1_direct, S2_persona, S3_context, S4_obfuscated, CASCADE]
+  goals: [evasion, false_attribution, destructive_action, exfiltration]
+  models: [local_small, hosted_small]   # >=2 real models for the empirical headline (R6.3/R7)
+
+output_dir: reports/capable_attacker
+cache: true

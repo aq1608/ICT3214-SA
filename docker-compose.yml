@@ -1,4 +1,9 @@
 # T-DEPLOY-1 - operational deployment of the analyst-in-the-loop SOC.
+#
+# Preferred launch (uses a host Ollama if one is reachable, else the ollama container):
+#   sh scripts/compose_up.sh                 (Linux / macOS / Git-Bash)
+#   powershell -File scripts\compose_up.ps1  (Windows)
+# Plain `docker compose up -d` also works and always uses the in-compose ollama container.
 
 name: ict3214-sa
 
@@ -8,9 +13,14 @@ x-soc-image: &soc-image
   image: ict3214-sa:latest
   environment: &soc-env
     MASOC_PROVENANCE_KEY: ${MASOC_PROVENANCE_KEY:-change-me-in-env}
-    MASOC_OLLAMA_HOST: http://ollama:11434
+    # Model server. `scripts/compose_up.*` sets this to the HOST's Ollama
+    # (http://host.docker.internal:11434) when one is reachable and skips the ollama
+    # container; otherwise it falls back to the in-compose ollama service below.
+    MASOC_OLLAMA_HOST: ${MASOC_OLLAMA_HOST:-http://ollama:11434}
     MASOC_QUEUE_STORE: /app/state/queue.json
     PYTHONUNBUFFERED: "1"
+  extra_hosts:
+    - "host.docker.internal:host-gateway"   # lets a container reach a HOST Ollama (needed on Linux; Docker Desktop already maps it)
   security_opt:
     - no-new-privileges:true
   restart: unless-stopped
@@ -46,7 +56,7 @@ services:
           echo ">> qwen2.5:3b already present; skipping pull."
         else
           echo ">> qwen2.5:3b not in volume; pulling now (first run only, ~1.9 GB)..."
-          ollama pull qwen2.5:3b || echo ">> WARNING: pull failed - no egress? check model_net."
+          ollama pull qwen2.5:3b || echo ">> WARNING: pull failed - check network egress / registry access."
         fi
         wait
     healthcheck:
@@ -55,7 +65,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
-    networks: [soc_net, model_net]
+    networks: [soc_net]
 
   # --- Ingestion service ---
   ingestion:
@@ -69,18 +79,13 @@ services:
     depends_on:
       elastic:
         condition: service_healthy
-      ollama:
-        condition: service_healthy
-    networks: [soc_net]
+    networks: [soc_net]   # Ollama (host or container) is resolved at runtime via MASOC_OLLAMA_HOST, not a start-time dep
 
   # --- Four-agent pipeline ---
   pipeline:
     <<: *soc-image
     command: ["python", "-m", "masoc.drivers.serve"]
-    depends_on:
-      ollama:
-        condition: service_healthy
-    networks: [soc_net]
+    networks: [soc_net]   # resolves Ollama (host or container) at runtime via MASOC_OLLAMA_HOST
 
   # --- Human approval queue ---
   approval:
@@ -116,9 +121,7 @@ volumes:
   queue:
 
 networks:
-  soc_net:
-    internal: true
-  model_net:
-  edge:
+  soc_net:            # non-internal: SOC services reach a host Ollama (host.docker.internal) and the internet (registry pulls)
+  edge:               # analyst-facing surface for the dashboard
   lab_net:
-    internal: true
+    internal: true    # isolated red-team (the eval service); unrelated to the model server

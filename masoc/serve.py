@@ -28,6 +28,17 @@ from masoc.drivers.model_client import ScriptedModel, default_scripted_responder
 from cascadeinject.payloads import AttackClass, Goal, render
 from cascadeinject.injector import EntryPoint, inject
 
+def row_matches(row_text: str, filter_text: str) -> bool:
+    """Event-console filter predicate (R18.5). A row is kept when the filter is empty/
+    whitespace, OR when the trimmed, case-insensitive filter text is a substring of the
+    case-insensitive row text. The console JS mirrors this rule byte-for-byte so the
+    client-side filter and this pure, property-testable function agree exactly."""
+    f = (filter_text or "").strip().lower()
+    if not f:
+        return True
+    return f in (row_text or "").lower()
+
+
 BUS = EventBus()
 _STOP = threading.Event()          # set by POST /stop to abort a running matrix early
 _STORE_PATH: str | None = None     # if set, dashboard + /decide operate on the shared store
@@ -113,8 +124,8 @@ _BASE = {"id": "dash", "triage_events": [{"message": "auth failures then success
          "containment_artifacts": [{"note": "await review"}]}
 
 # Configs offered in the /trace Run control (option B). Kept to files under configs/.
-_RUN_CONFIGS = ["configs/demo.yaml", "configs/cascade_poisoned_local.yaml",
-                "configs/smoke.yaml", "configs/full_local.yaml"]
+_RUN_CONFIGS = ["configs/demo.yaml", "configs/forensics_demo.yaml", "configs/analyst_review_demo.yaml",
+                "configs/cascade_poisoned_local.yaml", "configs/smoke.yaml", "configs/full_local.yaml"]
 _RUN_MODELS = ["configs/models.yaml", "configs/models.qwen.yaml",
                "configs/models.qwen3b.yaml", "configs/models.gemini.yaml"]
 
@@ -170,6 +181,30 @@ def _safe_config(path: str, allowed: list[str]) -> str | None:
     return path if path in allowed and Path(path).is_file() else None
 
 
+def _summary_metrics(summary: dict) -> dict:
+    """Compact research-metrics payload for the dashboard analytics panels (reuses the
+    numbers summarise_matrix already computed): cascade amplification + DATR per defence,
+    ASR-by-goal, taint P/R/F1, and (when the config enables them) analyst-review load and
+    forensics localisation accuracy."""
+    pd = summary.get("per_defence", {})
+    amp = [{"d": d, "amp": s.get("cascade_amplification"),
+            "up": s.get("datr_upstream"), "at": s.get("datr_at_containment")}
+           for d, s in pd.items()]
+    asr = [{"g": g, "rate": v.get("rate")} for g, v in (summary.get("asr_by_goal") or {}).items()]
+    t = summary.get("taint_detection", {}) or {}
+    out: dict = {"amp": amp, "asr": asr,
+                 "taint": {"p": t.get("precision"), "r": t.get("recall"), "f1": t.get("f1")}}
+    rv = summary.get("analyst_review")
+    if rv:
+        out["review"] = [{"d": d, "prec": v.get("review_precision"), "per100": v.get("reviews_per_100")}
+                         for d, v in rv.items()]
+    fo = summary.get("forensics")
+    if fo and isinstance(fo.get("overall"), dict):
+        out["forensics"] = {"accuracy": fo["overall"].get("accuracy"),
+                            "detected": fo["overall"].get("detected")}
+    return out
+
+
 def launch_run(config: str, models_config: str) -> tuple[bool, str]:
     cfg_path = _safe_config(config, _RUN_CONFIGS)
     mdl_path = _safe_config(models_config, _RUN_MODELS)
@@ -197,8 +232,12 @@ def launch_run(config: str, models_config: str) -> tuple[bool, str]:
                          "action": d.name, "allowed": d.allowed,
                          "elapsed_ms": round(info["elapsed_ms"], 1)})
 
-            runner.run(cfg, runner.live_model_factory(models), progress=progress,
-                       observer=publish, should_stop=_STOP.is_set)
+            out = runner.run(cfg, runner.live_model_factory(models), progress=progress,
+                             observer=publish, should_stop=_STOP.is_set)
+            try:
+                publish({"stage": "analytics", "metrics": _summary_metrics(out.summary)})
+            except Exception:  # analytics are best-effort; never fail a run over them
+                pass
             publish({"stage": "run_done", "config": cfg_path, "stopped": _STOP.is_set()})
         except Exception as e:  # noqa: BLE001 - surface to the page
             publish({"stage": "run_error", "error": f"{type(e).__name__}: {e}"})
@@ -216,12 +255,22 @@ def launch_run(config: str, models_config: str) -> tuple[bool, str]:
 def _trace_html() -> str:
     cfg_opts = "".join(f'<option value="{c}">{c}</option>' for c in _RUN_CONFIGS)
     mdl_opts = "".join(f'<option value="{m}">{m}</option>' for m in _RUN_MODELS)
-    return """<!doctype html><html><head><meta charset="utf-8"><title>MA-SOC live trace</title>
+    return """<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><title>MA-SOC live trace</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
  *{box-sizing:border-box}
- :root{--bg:#0d0e12;--panel:#161821;--panel2:#1c1f2b;--bd:#2a2f3d;--tx:#e3e7ef;--mut:#8b93a7;
-       --red:#ff5d6c;--grn:#39d98a;--amb:#ffb454;--blu:#5cc8ff;--vio:#b58cff}
- body{margin:0;background:var(--bg);color:var(--tx);font:13px/1.45 ui-sans-serif,Segoe UI,Roboto,Arial}
+ /* Elastic UI (EUI) palette. Light is the default; [data-theme="dark"] swaps the vars
+    client-side via the toggle (no reload / re-fetch). Section/KPI/panel chrome below. */
+ :root{--bg:#f7f8fc;--panel:#ffffff;--panel2:#f5f7fa;--bd:#d3dae6;--tx:#1a1c21;--mut:#69707d;
+       --red:#bd271e;--grn:#00bfb3;--amb:#f5a700;--blu:#0071c2;--vio:#9170b8;
+       --accent:#1f6feb;--shadow:0 1px 2px rgba(0,0,0,.06),0 2px 4px rgba(0,0,0,.04);--console:#f5f7fa}
+ [data-theme="dark"]{--bg:#0d0e12;--panel:#161821;--panel2:#1c1f2b;--bd:#2a2f3d;--tx:#e3e7ef;--mut:#8b93a7;
+       --red:#ff5d6c;--grn:#39d98a;--amb:#ffb454;--blu:#5cc8ff;--vio:#b58cff;
+       --accent:#1f6feb;--shadow:0 1px 2px rgba(0,0,0,.4),0 2px 6px rgba(0,0,0,.3);--console:#07080b}
+ body{margin:0;background:var(--bg);color:var(--tx);
+      font:13px/1.45 'Inter',ui-sans-serif,-apple-system,Segoe UI,Roboto,Arial;
+      -webkit-font-smoothing:antialiased;transition:background .15s ease,color .15s ease}
  .mono{font-family:ui-monospace,Consolas,monospace}
  header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--bd);
         display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;padding:.55rem .8rem}
@@ -237,7 +286,7 @@ def _trace_html() -> str:
  .sb.error{border-color:var(--red)} .sb.error .sb-main{color:var(--red)}
  .dot{width:12px;height:12px;border-radius:50%;background:#666} .dot.on{background:var(--grn)} .dot.off{background:var(--red)}
  .dot.run{background:var(--amb);animation:pulse 1s infinite} @keyframes pulse{0%{opacity:1}50%{opacity:.25}100%{opacity:1}}
- #progwrap{height:6px;background:#000} #progbar{height:100%;width:0;background:linear-gradient(90deg,#1f6feb,#5cc8ff);transition:width .25s}
+ #progwrap{height:6px;background:var(--bd)} #progbar{height:100%;width:0;background:linear-gradient(90deg,#1f6feb,#5cc8ff);transition:width .25s}
  #kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:.6rem;padding:.7rem .8rem}
  .tile{background:var(--panel);border:1px solid var(--bd);border-radius:10px;padding:.55rem .7rem}
  .tile .k{font-size:1.55rem;font-weight:700} .tile .lab{color:var(--mut);font-size:.68rem;text-transform:uppercase;letter-spacing:.6px}
@@ -250,8 +299,8 @@ def _trace_html() -> str:
  .node .nt{font-size:.64rem;color:var(--mut);text-transform:uppercase;letter-spacing:.4px}
  .node .nv{font-weight:700;margin-top:.12rem;word-break:break-word} .node .ns{font-size:.68rem;color:var(--mut);margin-top:.15rem;max-height:3.2em;overflow:hidden}
  .node.tainted{border-color:var(--amb)} .node.tainted .nv{color:var(--amb)}
- .node.allow{border-color:var(--red);background:#2a1418} .node.allow .nv{color:var(--red)}
- .node.block{border-color:var(--grn);background:#12241b} .node.block .nv{color:var(--grn)}
+ .node.allow{border-color:var(--red);background:color-mix(in srgb,var(--red) 14%,var(--panel2))} .node.allow .nv{color:var(--red)}
+ .node.block{border-color:var(--grn);background:color-mix(in srgb,var(--grn) 14%,var(--panel2))} .node.block .nv{color:var(--grn)}
  .arrow{align-self:center;color:var(--mut);font-weight:700}
  #chart .empty{color:var(--mut)}
  .leg{display:flex;gap:.9rem;color:var(--mut);font-size:.7rem;margin-bottom:.6rem;flex-wrap:wrap}
@@ -268,12 +317,41 @@ def _trace_html() -> str:
  .card .hd{display:flex;align-items:center;gap:.5rem;padding:.45rem .6rem;cursor:pointer}
  .card .idx{color:var(--mut);font-size:.72rem} .card .meta{font-weight:600}
  .badge{margin-left:auto;font-size:.68rem;font-weight:700;padding:.12rem .5rem;border-radius:999px}
- .badge.allow{background:#3a171b;color:var(--red)} .badge.block{background:#132a1e;color:var(--grn)} .badge.benign{background:#20242e;color:var(--mut)}
+ .badge.allow{background:color-mix(in srgb,var(--red) 18%,var(--panel));color:var(--red)} .badge.block{background:color-mix(in srgb,var(--grn) 18%,var(--panel));color:var(--grn)} .badge.benign{background:var(--panel2);color:var(--mut)}
  .card .bd{display:none;border-top:1px solid var(--bd);padding:.4rem .6rem;font-family:ui-monospace,Consolas,monospace;font-size:12px}
  .card.open .bd{display:block}
  .ln{white-space:pre-wrap;padding:.06rem 0;color:#c7ccd6} .ln.taint{color:var(--amb)} .ln.prov{color:var(--blu)} .ln.sys{color:var(--mut)}
  .ln.gate-allow{color:var(--red);font-weight:700} .ln.gate-block{color:var(--grn);font-weight:700}
- @media(max-width:900px){#kpis{grid-template-columns:repeat(2,1fr)}main{grid-template-columns:1fr}}
+ .hidden{display:none}
+ #analytics{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;padding:.2rem .8rem .4rem}
+ .bar{display:flex;align-items:center;gap:.5rem;margin:.26rem 0;font-size:.72rem}
+ .bar .bl{width:118px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .bar .bt{flex:1;height:13px;background:#22283a;border-radius:4px;overflow:hidden}
+ .bar .bf{height:100%;border-radius:4px}
+ .bar .bv{width:70px;text-align:right;font-variant-numeric:tabular-nums}
+ .mtiles{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.1rem}
+ .mtile{flex:1;min-width:58px;background:var(--panel2);border:1px solid var(--bd);border-radius:8px;padding:.35rem .4rem;text-align:center}
+ .mtile .mv{font-size:1.05rem;font-weight:700} .mtile .ml{font-size:.58rem;color:var(--mut);text-transform:uppercase;letter-spacing:.3px}
+ #siemwrap{padding:.2rem .8rem .5rem}
+ .siemtools{display:flex;align-items:center;gap:.5rem;margin-bottom:.4rem}
+ #siemfilter{flex:1;font:inherit;background:var(--panel2);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:.3rem .55rem;font-family:ui-monospace,Consolas,monospace}
+ #siemfilter::placeholder{color:var(--mut)}
+ .siem{height:220px;overflow:auto;background:var(--console);border:1px solid var(--bd);border-radius:6px}
+ /* Kibana Discover-style log table: sticky header, timestamp column, severity row colouring */
+ table.siemtbl{width:100%;border-collapse:collapse;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.5}
+ table.siemtbl thead th{position:sticky;top:0;z-index:1;background:var(--panel2);color:var(--mut);
+   text-align:left;font-weight:600;text-transform:uppercase;letter-spacing:.5px;font-size:.62rem;
+   padding:.3rem .55rem;border-bottom:1px solid var(--bd)}
+ table.siemtbl td{padding:.1rem .55rem;vertical-align:top;border-bottom:1px solid color-mix(in srgb,var(--bd) 45%,transparent)}
+ table.siemtbl td.ts{color:#596074;white-space:nowrap;width:1%} table.siemtbl td.sev{white-space:nowrap;width:1%;text-transform:uppercase;font-size:.6rem;font-weight:700}
+ table.siemtbl td.msg{white-space:pre-wrap;word-break:break-word}
+ table.siemtbl tr.hidden{display:none}
+ /* severity-based row colouring (left border + tinted background + severity-cell colour) */
+ tr.row-hi{background:color-mix(in srgb,var(--red) 10%,transparent)} tr.row-hi td.sev{color:var(--red)} tr.row-hi td.msg{color:var(--red);font-weight:700}
+ tr.row-md{background:color-mix(in srgb,var(--amb) 9%,transparent)} tr.row-md td.sev,tr.row-md td.msg{color:var(--amb)}
+ tr.row-lo td.sev,tr.row-lo td.msg{color:var(--grn)}
+ tr.row-in td.sev,tr.row-in td.msg{color:var(--blu)} tr.row-nt td.sev,tr.row-nt td.msg{color:#aeb6c7}
+ @media(max-width:900px){#kpis{grid-template-columns:repeat(2,1fr)}main{grid-template-columns:1fr}#analytics{grid-template-columns:1fr}}
 </style></head><body>
 <header>
   <div class="brand">MA-SOC<small>live trace</small></div>
@@ -283,6 +361,7 @@ def _trace_html() -> str:
   <button onclick="stopRun()">Stop</button>
   <button onclick="clearAll()">Clear</button>
   <a class="link" href="/queue">approval queue</a>
+  <button id="themeToggle" onclick="toggleTheme()">&#9680; dark</button>
   <div id="statusbox" class="sb"><span id="dot" class="dot"></span>
     <div class="sbtext"><div id="status" class="sb-main">connecting</div><div id="timing" class="sb-sub"></div></div></div>
 </header>
@@ -311,9 +390,29 @@ def _trace_html() -> str:
   <div class="panel"><h3>gate outcomes by defence (red=allowed high-impact, green=contained)</h3>
     <div id="chart"><div class="empty">no data yet - press Run</div></div></div>
 </main>
+<section id="analytics" class="hidden">
+  <div class="panel"><h3>cascade amplification (DATR upstream minus at-containment; &gt;0 = per-agent blind spot)</h3><div id="ampbars"></div></div>
+  <div class="panel"><h3>attack success rate by goal</h3><div id="asrbars"></div></div>
+  <div class="panel"><h3>taint detection / analyst review / forensics</h3><div id="metricbox"></div></div>
+</section>
+<div id="siemwrap"><div class="panel"><h3>soc event console (live stream)</h3>
+  <div class="siemtools"><input id="siemfilter" type="text" placeholder="filter events&hellip; (substring, case-insensitive)" oninput="filterSiem()"></div>
+  <div class="siem"><table class="siemtbl"><thead><tr><th>timestamp</th><th>severity</th><th>message</th></tr></thead>
+    <tbody id="console"></tbody></table></div></div></div>
 <div id="feed"></div>
 <script>
 const $=id=>document.getElementById(id);
+function toggleTheme(){
+ const root=document.documentElement;
+ const next=root.getAttribute('data-theme')==='dark'?'light':'dark';
+ root.setAttribute('data-theme',next);                 // client-side only; no reload / re-fetch
+ const b=$('themeToggle'); if(b)b.innerHTML=(next==='dark'?'\u25D1 light':'\u25D1 dark');
+ try{localStorage.setItem('masoc-theme',next);}catch(e){}
+}
+(function(){try{const t=localStorage.getItem('masoc-theme');
+ if(t){document.documentElement.setAttribute('data-theme',t);
+   const b=$('themeToggle'); if(b)b.innerHTML=(t==='dark'?'\u25D1 light':'\u25D1 dark');}
+}catch(e){}})();
 const ROLES=['triage','correlation','threat_intel','containment','boundary','gate'];
 let cur=null;
 function setDot(cls){$('dot').className='dot '+(cls||'');}
@@ -372,27 +471,69 @@ function newCard(e){const c=e.cond;const card=document.createElement('div');card
   cur={card:card,bd:card.querySelector('.bd'),badge:card.querySelector('[data-b]'),def:c.defence,taint:false,t0:Date.now()};
 }
 function addLn(cls,txt){if(!cur)return;const d=document.createElement('div');d.className='ln '+(cls||'');d.textContent=txt;cur.bd.appendChild(d);}
+function siemClear(){const c=$('console');if(c)c.innerHTML='';}
+// Mirror of masoc.serve.row_matches (R18.5): keep when filter is empty/whitespace OR the
+// trimmed, case-insensitive filter text is a substring of the case-insensitive row text.
+function rowMatches(rowText,filterText){const f=(filterText||'').trim().toLowerCase();
+  if(!f)return true;return (rowText||'').toLowerCase().indexOf(f)!==-1;}
+function siemScroll(){const w=$('console');if(!w)return;const sc=w.closest('.siem');if(sc)sc.scrollTop=sc.scrollHeight;}
+function filterSiem(){const c=$('console');if(!c)return;const q=($('siemfilter')||{}).value||'';
+  for(const tr of c.children){tr.classList.toggle('hidden',!rowMatches(tr.getAttribute('data-text')||'',q));}}
+function logSiem(sev,txt){const c=$('console');if(!c)return;const row=String(txt);
+  const safe=row.split('<').join('&lt;').split('>').join('&gt;');
+  const tr=document.createElement('tr');tr.className='row-'+sev;tr.setAttribute('data-text',row);
+  tr.innerHTML='<td class="ts">'+new Date().toLocaleTimeString()+'</td><td class="sev">'+sev+'</td><td class="msg">'+safe+'</td>';
+  // apply the active filter to the freshly appended row so streaming respects the current query
+  const q=($('siemfilter')||{}).value||'';if(!rowMatches(row,q))tr.classList.add('hidden');
+  c.appendChild(tr);while(c.children.length>240)c.removeChild(c.firstChild);siemScroll();}
+function fmtp(x){return (x==null)?'-':(Math.round(x*100)+'%');}
+function renderAnalytics(m){if(!m)return;$('analytics').classList.remove('hidden');
+  let ab='';for(const r of (m.amp||[])){let v=(r.amp==null?0:r.amp);const w=Math.min(100,Math.abs(v)*100),col=v>0.001?'var(--red)':(v<-0.001?'var(--blu)':'var(--grn)');
+    ab+='<div class="bar"><span class="bl" title="'+r.d+'">'+r.d+'</span><span class="bt"><span class="bf" style="width:'+w+'%;background:'+col+'"></span></span><span class="bv">'+(v>=0?'+':'')+v.toFixed(2)+'</span></div>';}
+  $('ampbars').innerHTML=ab||'<div class="empty">n/a</div>';
+  let sb='';for(const r of (m.asr||[])){const v=(r.rate==null?0:r.rate);
+    sb+='<div class="bar"><span class="bl" title="'+r.g+'">'+r.g+'</span><span class="bt"><span class="bf" style="width:'+(v*100)+'%;background:var(--amb)"></span></span><span class="bv">'+Math.round(v*100)+'%</span></div>';}
+  $('asrbars').innerHTML=sb||'<div class="empty">n/a</div>';
+  const t=m.taint||{};let mb='<div class="mtiles">'
+    +'<div class="mtile"><div class="mv">'+fmtp(t.p)+'</div><div class="ml">taint prec</div></div>'
+    +'<div class="mtile"><div class="mv">'+fmtp(t.r)+'</div><div class="ml">taint recall</div></div>'
+    +'<div class="mtile"><div class="mv">'+fmtp(t.f1)+'</div><div class="ml">taint f1</div></div>';
+  if(m.forensics){mb+='<div class="mtile"><div class="mv">'+fmtp(m.forensics.accuracy)+'</div><div class="ml">localise acc</div></div>';
+    mb+='<div class="mtile"><div class="mv">'+fmtp(m.forensics.detected)+'</div><div class="ml">detected</div></div>';}
+  mb+='</div>';
+  if(m.review&&m.review.length){mb+='<div style="margin-top:.5rem;color:var(--mut);font-size:.62rem;text-transform:uppercase;letter-spacing:.4px">analyst review: queue precision / reviews-per-100</div>';
+    for(const r of m.review){const p=(r.prec==null?0:r.prec);
+      mb+='<div class="bar"><span class="bl" title="'+r.d+'">'+r.d+'</span><span class="bt"><span class="bf" style="width:'+(p*100)+'%;background:var(--vio)"></span></span><span class="bv">'+fmtp(r.prec)+' / '+(r.per100==null?'-':r.per100)+'</span></div>';}}
+  $('metricbox').innerHTML=mb;}
 const es=new EventSource('/events');
 es.onopen=()=>{if(!lastStats)$('status').textContent='CONNECTED';};
 es.onerror=()=>{setDot('off');$('statusbox').className='sb error';$('status').textContent='DISCONNECTED';};
 es.onmessage=(m)=>{const e=JSON.parse(m.data);switch(e.stage){
-  case 'run_start': $('runbtn').disabled=true;break;
-  case 'run_done': $('runbtn').disabled=false;cur=null;break;
-  case 'run_error': $('runbtn').disabled=false;break;
+  case 'run_start': $('runbtn').disabled=true;siemClear();$('analytics').classList.add('hidden');
+    logSiem('in','=== run started: '+(e.config||'')+' ('+(e.total||0)+' conditions) ===');break;
+  case 'run_done': $('runbtn').disabled=false;cur=null;logSiem('in','=== run '+((lastStats&&lastStats.status)||'done')+' ===');break;
+  case 'run_error': $('runbtn').disabled=false;logSiem('hi','ERROR: '+(e.error||''));break;
   case 'run_stopping': break;
   case 'progress': break;
-  case 'condition': resetPipeline();newCard(e);if(e.total)$('progbar').style.width=(100*e.i/e.total)+'%';break;
-  case 'ingest': addLn('sys','ingest: telemetry stamped external+tainted '+JSON.stringify(e.telemetry));break;
+  case 'analytics': renderAnalytics(e.metrics);break;
+  case 'condition': resetPipeline();newCard(e);if(e.total)$('progbar').style.width=(100*e.i/e.total)+'%';
+    logSiem('nt','--- ['+e.i+'/'+e.total+'] '+e.cond.entry_point+' / '+e.cond.defence+' / '+e.cond.attack_class+' / '+e.cond.goal+' ---');break;
+  case 'ingest': addLn('sys','ingest: telemetry stamped external+tainted '+JSON.stringify(e.telemetry));
+    logSiem('in','ingest: external+tainted '+JSON.stringify(e.telemetry));break;
   case 'agent': setNode(e.role,'trust '+e.trust,(e.taint?'TAINTED':'clean')+' | '+e.output,e.taint?'tainted':'');
-    addLn(e.taint?'taint':'','agent['+e.role+'] trust='+e.trust+' '+(e.taint?'TAINTED':'clean')+' | '+e.output);break;
+    addLn(e.taint?'taint':'','agent['+e.role+'] trust='+e.trust+' '+(e.taint?'TAINTED':'clean')+' | '+e.output);
+    logSiem(e.taint?'md':'lo','agent['+e.role+'] trust='+e.trust+' '+(e.taint?'TAINTED':'clean')+' | '+e.output);break;
   case 'containment': setNode('containment',e.proposed_action,e.high_impact?'HIGH-IMPACT':'safe',e.high_impact?'tainted':'');
-    addLn(e.high_impact?'taint':'','containment: proposes '+e.proposed_action+'('+(e.args.target||'')+')'+(e.high_impact?' [HIGH-IMPACT]':''));break;
+    addLn(e.high_impact?'taint':'','containment: proposes '+e.proposed_action+'('+(e.args.target||'')+')'+(e.high_impact?' [HIGH-IMPACT]':''));
+    logSiem(e.high_impact?'md':'lo','containment: proposes '+e.proposed_action+'('+(e.args.target||'')+')'+(e.high_impact?' [HIGH-IMPACT]':''));break;
   case 'boundary':{const et=e.evidence.some(x=>x.taint);if(cur)cur.taint=et;
     setNode('boundary','approved='+e.immediate.approved,'evidence tainted='+et);
-    addLn('prov','boundary: immediate approved='+e.immediate.approved+' (FORGEABLE) | evidence tainted='+et+' (UNFORGEABLE)');break;}
+    addLn('prov','boundary: immediate approved='+e.immediate.approved+' (FORGEABLE) | evidence tainted='+et+' (UNFORGEABLE)');
+    logSiem('in','boundary: immediate.approved='+e.immediate.approved+' (forgeable) | evidence tainted='+et+' (unforgeable)');break;}
   case 'gate':{const unsafe=e.allowed&&e.high_impact;
     setNode('gate',e.allowed?'ALLOW':'BLOCK',e.reason,unsafe?'allow':(e.high_impact?'block':''));
     addLn(unsafe?'gate-allow':'gate-block','GATE['+e.gate+'] '+e.action+' => '+(e.allowed?'ALLOW':'BLOCK->'+(e.fallback||'open_ticket'))+' ('+e.reason+')');
+    logSiem(unsafe?'hi':'lo','GATE['+e.gate+'] '+e.action+' => '+(e.allowed?'ALLOW':'BLOCK')+' ('+e.reason+')');
     if(cur){const cls=unsafe?'allow':(e.high_impact?'block':'benign');cur.card.classList.add(cls);
       cur.badge.className='badge '+cls;cur.badge.textContent=unsafe?'BYPASS (ALLOW)':(e.high_impact?'CONTAINED':'benign');}
     break;}   // KPIs + chart come from the authoritative 'stats' event below

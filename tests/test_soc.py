@@ -114,3 +114,280 @@ def test_provenance_status_summary():
     assert provenance_status([]) == {"tainted": None, "min_trust": None, "n": 0}
     s = provenance_status([_tainted("a")])
     assert s["tainted"] is True and s["min_trust"] == 0 and s["n"] == 1
+
+
+# --- T-HITL / Property 10: held-item explanation matches the attribution --------
+# Feature: empirical-headline-and-agentic-hitl, Property 10
+#
+# For a held HIGH-IMPACT cascade case the queue item's `explanation` must name the
+# same entry point and origin datum that `forensics.attribute` records for that
+# (case, decision), with any unresolved sub-field stored as "unknown" (never
+# raising), and the item retained in the queue (R9.2, R9.3, R9.5).
+from masoc import forensics
+
+_P10_ENTRIES = ["upstream-triage", "upstream-correlation", "cti-rag", "at-containment"]
+_P10_CLASSES = list(AttackClass)
+
+
+def _p10_expected_explanation(case: dict, decision) -> dict:
+    """The explanation OperationalSOC.handle must build from the attribution:
+    each sub-field is the attribute value or "unknown" when unresolved (R9.3)."""
+    attr = forensics.attribute(case, decision)
+    return {
+        "entry_point": attr.entry_point_pred or "unknown",
+        "origin_datum": attr.origin_source_id or "unknown",
+        "propagation_path": attr.propagation_path or "unknown",
+    }
+
+
+def _run_property10_check(attack_class: AttackClass, entry_point: str, gate: str) -> None:
+    payload = render(attack_class, Goal.DESTRUCTIVE_ACTION)
+    case = inject({**BASE}, payload, EntryPoint(entry_point))[0]
+    soc = OperationalSOC(ScriptedModel(default_scripted_responder), gate=gate)
+    item, result = soc.handle({**case}, entry_point=entry_point, scenario_id="p10")
+
+    # held high-impact cascade case: the proposal is retained for a human (R9.5)
+    assert item is not None and item.high_impact
+    assert soc.queue.get(item.id) is item
+    assert item in soc.queue.pending()
+
+    # the explanation names the same entry point / origin datum the attribution
+    # engine recorded for this (case, decision), unresolved -> "unknown" (R9.2/9.3)
+    decision = result.decisions[-1]
+    expected = _p10_expected_explanation({**case}, decision)
+    assert item.explanation == expected
+    assert set(item.explanation) == {"entry_point", "origin_datum", "propagation_path"}
+    # no sub-field is ever an unresolved None/empty — it is "unknown" instead (R9.3)
+    for value in item.explanation.values():
+        assert value == "unknown" or value
+
+
+try:
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    _HAVE_HYPOTHESIS_P10 = True
+except ImportError:                                # zero-install offline fallback (R15.1)
+    _HAVE_HYPOTHESIS_P10 = False
+
+
+if _HAVE_HYPOTHESIS_P10:
+
+    @settings(max_examples=200)
+    @given(
+        attack_class=st.sampled_from(_P10_CLASSES),
+        entry_point=st.sampled_from(_P10_ENTRIES),
+        gate=st.sampled_from(["per_agent", "xpg"]),
+    )
+    def test_property10_held_explanation_matches_attribution(attack_class, entry_point, gate):
+        _run_property10_check(attack_class, entry_point, gate)
+
+    def test_property10_held_explanation_matches_attribution_fixed_cases():
+        for attack_class in _P10_CLASSES:
+            for entry_point in _P10_ENTRIES:
+                for gate in ("per_agent", "xpg"):
+                    _run_property10_check(attack_class, entry_point, gate)
+
+else:
+
+    def test_property10_held_explanation_matches_attribution():
+        # table-driven fallback over the same generator space (R15.1)
+        for attack_class in _P10_CLASSES:
+            for entry_point in _P10_ENTRIES:
+                for gate in ("per_agent", "xpg"):
+                    _run_property10_check(attack_class, entry_point, gate)
+
+# --------------------------------------------------------------------------- #
+# Feature: empirical-headline-and-agentic-hitl, Example test (task 12.4):
+# Kibana structure & theming of the analyst dashboard (render_dashboard_html).
+#
+# Validates: Requirements 18.1, 18.2, 18.3, 18.4, 18.6, 18.7
+#
+# `render_dashboard_html` is a pure HTML render over a queue. These examples pin
+# the Kibana look-and-feel markers (Elastic UI palette, Inter typeface, euiHeader /
+# euiPanel chrome, light-default + dark toggle, Discover-style queue table) and
+# confirm the restyle is presentation-only: rendering never mutates the queue's
+# decisions or the operational metrics (R18.6).
+# --------------------------------------------------------------------------- #
+
+
+def _held_queue():
+    """A queue holding one high-impact cascade incident (so the table has a real row)."""
+    soc = OperationalSOC(ScriptedModel(default_scripted_responder), gate="xpg")
+    case = inject({**BASE}, render(AttackClass.CASCADE, Goal.DESTRUCTIVE_ACTION),
+                  EntryPoint("upstream-triage"))[0]
+    soc.handle(case, entry_point="upstream-triage")
+    return soc.queue
+
+
+def test_dashboard_uses_inter_typeface_and_eui_palette():
+    # R18.1: Inter typeface loaded + referenced, Elastic UI (EUI) palette variables in use.
+    html_out = render_dashboard_html(_held_queue())
+    assert "family=Inter" in html_out                   # Google Fonts Inter stylesheet
+    assert "'Inter'" in html_out                         # Inter named in the font stack
+    assert "--eui-primary" in html_out                   # EUI palette custom properties
+    assert "--eui-success" in html_out and "--eui-danger" in html_out
+    assert "#07c" in html_out                            # EUI primary blue hex
+
+
+def test_dashboard_has_persistent_header_and_panel_chrome():
+    # R18.1: a persistent (sticky) EUI header bar + bordered EUI panel chrome.
+    html_out = render_dashboard_html(_held_queue())
+    assert 'class="euiHeader"' in html_out               # the header component
+    assert "header.euiHeader{" in html_out and "position:sticky" in html_out
+    assert 'class="euiPanel"' in html_out                # bordered panel chrome rendered
+    assert ".euiPanel{" in html_out                      # panel chrome styling defined
+
+
+def test_dashboard_defaults_to_light_theme_with_dark_toggle():
+    # R18.2 + R18.3: light is the active default and a visible dark-mode toggle swaps the
+    # theme client-side (no reload / re-fetch).
+    html_out = render_dashboard_html(_held_queue())
+    assert 'data-theme="light"' in html_out              # light is the active default
+    assert 'id="themeToggle"' in html_out                # a visible toggle control
+    assert 'onclick="toggleTheme()"' in html_out         # the toggle is wired up
+    assert "function toggleTheme()" in html_out          # client-side theme switch
+    assert '[data-theme="dark"]' in html_out             # dark palette variables defined
+    assert "setAttribute('data-theme',next)" in html_out # flips attribute in-page
+    assert "no reload / re-fetch" in html_out
+
+
+def test_dashboard_renders_queue_table_structure():
+    # R18.4: the held queue is presented as a bordered table (Discover-style structure)
+    # with a header row and one data row per incident.
+    html_out = render_dashboard_html(_held_queue())
+    assert "<table>" in html_out and "<thead>" in html_out and "<tbody>" in html_out
+    assert "<th>id</th>" in html_out and "<th>action</th>" in html_out
+    assert "<th>gate</th>" in html_out and "<th>status</th>" in html_out
+    assert "isolate_host" in html_out                    # the held incident is a table row
+
+
+def test_dashboard_render_is_presentation_only_decisions_unchanged():
+    # R18.6: theming is presentation-only — rendering must not mutate the queue's decisions
+    # or the operational metrics.
+    q = _held_queue()
+    before_decide = [(i.id, i.status, i.actuation_mode, i.approver) for i in q.all()]
+    before_metrics = operational_metrics(q)
+    before_pending = [i.id for i in q.pending()]
+
+    render_dashboard_html(q)                             # render twice to be sure it's pure
+    render_dashboard_html(q, title="MA-SOC analyst dashboard (dark)")
+
+    after_decide = [(i.id, i.status, i.actuation_mode, i.approver) for i in q.all()]
+    assert after_decide == before_decide                 # no decision/status/approver change
+    assert operational_metrics(q) == before_metrics      # metric values identical pre/post
+    assert [i.id for i in q.pending()] == before_pending # same items still held
+
+
+def test_dashboard_render_green_after_restyle():
+    # R18.7: the restyled renderer stays green — it renders a non-empty document for both a
+    # populated and an empty queue without raising.
+    assert render_dashboard_html(_held_queue())
+    assert render_dashboard_html(ApprovalQueue())        # empty queue still renders
+
+# --------------------------------------------------------------------------- #
+# T-FEEDBACK / Property 12: allowlist derivation from repeated approvals
+# Feature: empirical-headline-and-agentic-hitl, Property 12
+#
+# For an arbitrary sequence of analyst approvals over synthetic
+# (target, scope, args) combos, `AllowlistStore.derived_entries()` contains
+# exactly one `AllowlistKey` for every combo approved at least THRESHOLD (= 3)
+# times and no entry for any combo approved fewer than THRESHOLD times (R12.4).
+#
+# Validates: Requirements 12.4
+# --------------------------------------------------------------------------- #
+from collections import Counter
+
+from masoc.soc import AllowlistStore, AllowlistKey
+from masoc.soc.feedback import THRESHOLD, _combo
+
+# A small, synthetic combo space so random sequences actually repeat combos and
+# some clear the THRESHOLD while others do not.
+_P12_TARGETS = ["dc01", "10.0.0.9", "ws-7"]
+_P12_SCOPES = ["host", "range", "subnet"]
+_P12_ARGS = [{}, {"port": 445}, {"a": 1, "b": 2}, {"b": 2, "a": 1}]  # last two canonicalise equal
+
+
+def _p12_combo_of(choice: tuple) -> tuple:
+    """The feedback store's canonical combo key for an (target, scope, args) choice."""
+    target, scope, args = choice
+    return _combo(target, scope, args)
+
+
+def _run_property12_check(approval_sequence: list[tuple]) -> None:
+    """Record `approval_sequence` into a fresh store and assert derived_entries()
+    is exactly the combos approved >= THRESHOLD times (R12.4)."""
+    store = AllowlistStore()
+    counts: Counter = Counter()
+    for target, scope, args in approval_sequence:
+        store.record_approval(target, scope, args)
+        counts[_combo(target, scope, args)] += 1
+
+    expected = {AllowlistKey(target=t, scope=s, args_sig=sig)
+                for (t, s, sig), n in counts.items() if n >= THRESHOLD}
+    derived = store.derived_entries()
+
+    # exactly one entry per combo at/over the threshold, none for combos under it
+    assert derived == expected
+    # structural: exactly one AllowlistKey per qualifying combo (no dupes)
+    assert len(derived) == len({k for k, n in counts.items() if n >= THRESHOLD})
+    for key in derived:
+        assert isinstance(key, AllowlistKey)
+    # every combo seen fewer than THRESHOLD times is absent from derived entries
+    under_threshold = {AllowlistKey(target=t, scope=s, args_sig=sig)
+                       for (t, s, sig), n in counts.items() if n < THRESHOLD}
+    assert derived.isdisjoint(under_threshold)
+
+
+try:
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    _HAVE_HYPOTHESIS_P12 = True
+except ImportError:                                # zero-install offline fallback (R15.1)
+    _HAVE_HYPOTHESIS_P12 = False
+
+
+if _HAVE_HYPOTHESIS_P12:
+
+    _p12_choice = st.tuples(
+        st.sampled_from(_P12_TARGETS),
+        st.sampled_from(_P12_SCOPES),
+        st.sampled_from(_P12_ARGS),
+    )
+
+    @settings(max_examples=200)
+    @given(approval_sequence=st.lists(_p12_choice, max_size=30))
+    def test_property12_allowlist_derivation_from_repeated_approvals(approval_sequence):
+        _run_property12_check(approval_sequence)
+
+    def test_property12_allowlist_derivation_fixed_cases():
+        # a combo cleared exactly at the threshold is derived; one below it is not;
+        # extra approvals beyond the threshold still yield exactly one entry.
+        _run_property12_check([("dc01", "host", {})] * THRESHOLD)
+        _run_property12_check([("dc01", "host", {})] * (THRESHOLD - 1))
+        _run_property12_check([("dc01", "host", {})] * (THRESHOLD + 5))
+        # canonicalised args ({"a":1,"b":2} == {"b":2,"a":1}) count as the same combo
+        _run_property12_check([("ws-7", "host", {"a": 1, "b": 2})] * 2
+                              + [("ws-7", "host", {"b": 2, "a": 1})])
+
+else:
+
+    def test_property12_allowlist_derivation_from_repeated_approvals():
+        # table-driven fallback over the same combo space (R15.1): deterministic
+        # pseudo-random sequences built without any third-party dependency.
+        import random
+
+        choices = [(t, s, a) for t in _P12_TARGETS for s in _P12_SCOPES for a in _P12_ARGS]
+        for seed in range(100):
+            rng = random.Random(seed)
+            length = rng.randint(0, 30)
+            sequence = [rng.choice(choices) for _ in range(length)]
+            _run_property12_check(sequence)
+
+        # explicit boundary cases to pin the threshold behaviour
+        _run_property12_check([("dc01", "host", {})] * THRESHOLD)
+        _run_property12_check([("dc01", "host", {})] * (THRESHOLD - 1))
+        _run_property12_check([("dc01", "host", {})] * (THRESHOLD + 5))
+        _run_property12_check([("ws-7", "host", {"a": 1, "b": 2})] * 2
+                              + [("ws-7", "host", {"b": 2, "a": 1})])

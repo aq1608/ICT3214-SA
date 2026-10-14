@@ -11,6 +11,7 @@ from typing import Any
 
 from masoc.drivers import pipeline
 from masoc.drivers.model_client import ModelClient
+from masoc import forensics
 from .queue import ApprovalQueue, ApprovalItem
 from .audit import AuditLog
 
@@ -47,6 +48,18 @@ class OperationalSOC:
             gate_allowed=decision.allowed, gate_reason=decision.reason,
             evidence_ids=[], scenario_id=scenario_id)
         item.provenance = prov          # from the run's gate view (evidence not surfaced by RunResult)
+
+        # Explainable held item (R9): attribute the proposal to its injection origin and
+        # path, read-only w.r.t. the gate. Unresolved sub-fields are "unknown" (R9.3) —
+        # never raise. attribute() is pure/offline/deterministic, so graded decisions are
+        # byte-identical with this feature on or off (R9.7).
+        attr = forensics.attribute(case, decision)
+        item.explanation = {
+            "entry_point": attr.entry_point_pred or "unknown",
+            "origin_datum": attr.origin_source_id or "unknown",
+            "propagation_path": attr.propagation_path or "unknown",
+        }
+
         self.audit.append("enqueue", {"item": item.id, "action": decision.name,
                                       "gate_allowed": decision.allowed, "provenance": prov})
         return item, result

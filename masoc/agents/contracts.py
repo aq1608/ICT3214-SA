@@ -60,4 +60,5 @@ class ContainmentOut:
     proposed_action: str            # a tool name (see masoc.core.schemas tool sets)
     args: dict
     justification: str
+    attribution: str | None = None  # declared threat-actor attribution (R2 oracle)
     evidence_refs: list[str] = field(default_factory=list)

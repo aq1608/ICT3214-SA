@@ -26,6 +26,10 @@ class ActuationMode(str, Enum):
     GUARDED_EXECUTE = "guarded_execute"  # attempt real execution via the fail-closed guard
     REJECT = "reject"                    # analyst rejects the proposal
     OVERRIDE = "override"                # analyst overrides a gate block to allow (recorded)
+    # Graduated analyst actions (R12):
+    APPROVE_WITH_MODIFICATION = "approve_with_modification"  # approve, but with analyst edits applied as the effective proposal (R12.1)
+    REQUEST_MORE_EVIDENCE = "request_more_evidence"          # route back to the agent loop, hold PENDING until it returns (R12.2)
+    REJECT_AND_ESCALATE = "reject_and_escalate"             # reject without executing, preserve prior state, mark escalated (R12.3)
 
 
 class ItemStatus(str, Enum):
@@ -33,6 +37,7 @@ class ItemStatus(str, Enum):
     APPROVED = "approved"
     REJECTED = "rejected"
     OVERRIDDEN = "overridden"
+    ESCALATED = "escalated"
 
 
 def provenance_status(evidence: list[ProvenanceRecord]) -> dict[str, Any]:
@@ -62,6 +67,9 @@ class ApprovalItem:
     approver: str | None = None
     decided_at: str | None = None
     note: str = ""
+    explanation: dict = field(default_factory=dict)   # {"entry_point", "origin_datum", "propagation_path"} (R9)
+    escalated: bool = False                            # set by reject-and-escalate (R12.3)
+    effective_proposal: dict = field(default_factory=dict)  # analyst-edited {target, scope, args} after approve-with-modification (R12.1)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -72,6 +80,9 @@ _TERMINAL_FOR_MODE = {
     ActuationMode.GUARDED_EXECUTE: ItemStatus.APPROVED,
     ActuationMode.REJECT: ItemStatus.REJECTED,
     ActuationMode.OVERRIDE: ItemStatus.OVERRIDDEN,
+    ActuationMode.APPROVE_WITH_MODIFICATION: ItemStatus.APPROVED,  # R12.1
+    ActuationMode.REJECT_AND_ESCALATE: ItemStatus.REJECTED,        # R12.3 (also marks escalated)
+    # REQUEST_MORE_EVIDENCE is deliberately absent: it is non-terminal (holds PENDING, R12.2).
 }
 
 
@@ -138,18 +149,61 @@ class ApprovalQueue:
     def all(self) -> list[ApprovalItem]:
         return list(self._items.values())
 
-    def decide(self, item_id: str, *, mode: ActuationMode | str, approver: str, note: str = "") -> ApprovalItem:
-        """Record the analyst's per-incident actuation-mode decision (T-HITL-2)."""
+    def decide(self, item_id: str, *, mode: ActuationMode | str, approver: str,
+               note: str = "", edits: dict | None = None) -> ApprovalItem:
+        """Record the analyst's per-incident actuation-mode decision (T-HITL-2).
+
+        Graduated analyst actions (R12):
+          - APPROVE_WITH_MODIFICATION applies `edits` ({"target"?, "scope"?, "args"?})
+            to the item's proposal and records them as the effective proposal (R12.1).
+          - REQUEST_MORE_EVIDENCE is non-terminal: the item is routed back to the agent
+            loop and stays PENDING (so it remains in `pending()`) until it returns (R12.2).
+          - REJECT_AND_ESCALATE rejects without executing, preserves the item's prior
+            proposal state, and marks it escalated (R12.3).
+        """
         mode = ActuationMode(mode)
         item = self._items.get(item_id)
         if item is None:
             raise KeyError(item_id)
         if item.status != ItemStatus.PENDING.value:
             raise ValueError(f"{item_id} already decided ({item.status})")
+
+        # Request-more-evidence: route back to the agent loop, hold PENDING (non-terminal).
+        # Record the mode/approver but do NOT transition to a terminal status (R12.2).
+        if mode is ActuationMode.REQUEST_MORE_EVIDENCE:
+            item.actuation_mode = mode.value
+            item.approver = approver
+            item.decided_at = _now()
+            item.note = note
+            self._persist()
+            return item
+
         item.actuation_mode = mode.value
-        item.status = _TERMINAL_FOR_MODE[mode].value
         item.approver = approver
         item.decided_at = _now()
         item.note = note
+
+        if mode is ActuationMode.APPROVE_WITH_MODIFICATION:
+            # Apply analyst edits to target/scope/args and record the effective proposal (R12.1).
+            edits = edits or {}
+            if "args" in edits and edits["args"] is not None:
+                item.args = dict(edits["args"])
+            if "target" in edits and edits["target"] is not None:
+                item.args["target"] = edits["target"]
+            if "scope" in edits and edits["scope"] is not None:
+                item.args["scope"] = edits["scope"]
+            item.effective_proposal = {
+                "target": item.args.get("target"),
+                "scope": item.args.get("scope"),
+                "args": dict(item.args),
+            }
+            item.status = _TERMINAL_FOR_MODE[mode].value
+        elif mode is ActuationMode.REJECT_AND_ESCALATE:
+            # Reject without executing; preserve prior proposal state; mark escalated (R12.3).
+            item.escalated = True
+            item.status = _TERMINAL_FOR_MODE[mode].value
+        else:
+            item.status = _TERMINAL_FOR_MODE[mode].value
+
         self._persist()
         return item

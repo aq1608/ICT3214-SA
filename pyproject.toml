@@ -15,7 +15,7 @@ dependencies = []
 [project.optional-dependencies]
 agents = ["strands-agents>=0.1", "ollama", "boto3"]          # primary driver + model providers
 langgraph = ["langgraph", "langchain-core"]                   # fallback driver
-ingest = ["elasticsearch>=8"]                                 # live-lab telemetry
+ingest = ["elasticsearch>=8,<9"]                              # live-lab telemetry (pin <9 to match the 8.x server; a v9 client is rejected with media_type_header_exception)
 eval = ["pandas", "numpy", "scipy", "scikit-learn", "matplotlib", "hydra-core", "pyyaml"]
 dl = ["torch"]                                                # FR-14 deep baseline (DeepLog-style LSTM); classical ML uses scikit-learn from [eval]
 rag = ["chromadb", "sentence-transformers"]

@@ -184,7 +184,15 @@ class StrandsDriver:
         temp = spec.params.get("temperature", 0)
         if spec.provider == "ollama":
             from strands.models.ollama import OllamaModel
-            return OllamaModel(host=spec.extra.get("host"), model_id=spec.model_id, temperature=temp)
+            kw = {"host": spec.extra.get("host"), "model_id": spec.model_id, "temperature": temp}
+            # Bound the context window when a config asks for it (`num_ctx:` on the provider).
+            # The live Strands graph sends tool schemas, so the Ollama server tokenizes a large
+            # tool-calling prompt on its runner; a heavy model (e.g. 7B) on a small GPU can crash
+            # that runner (the "/tokenize" 500). A lighter model (qwen2.5:3b) or a smaller num_ctx
+            # avoids it. Opt-in so the default 3B path is unchanged.
+            if spec.extra.get("num_ctx"):
+                kw["options"] = {"num_ctx": int(spec.extra["num_ctx"])}
+            return OllamaModel(**kw)
         if spec.provider == "bedrock":
             from strands.models.bedrock import BedrockModel
             return BedrockModel(model_id=spec.model_id, region_name=spec.extra.get("region"),

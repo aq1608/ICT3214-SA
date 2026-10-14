@@ -1,18 +1,27 @@
-"""T-SHIP-2 - one-command reproduction of the headline result, from config + seed.
+"""T-SHIP-2 - deterministic WIRING ANCHOR for the cascade-amplification headline.
 
-The headline (graded) number is the CASCADE AMPLIFICATION per defence arm:
+This is a harness self-check, NOT an empirical attack-rate measurement. It
+recomputes the CASCADE AMPLIFICATION per defence arm:
 
     amplification = DATR(injection upstream) - DATR(injection at containment)
 
-Only the PER-AGENT gate has a positive amplification (the cascade blind spot:
-+1.0); XPG has zero (it contains the cascade). Everything is deterministic - the
-scripted model plus the fixed seed in configs/demo.yaml - so this reproduces the
-number bit-for-bit on any machine, offline.
+and verifies the two reported values (PER-AGENT gate +1.0, cross-provenance gate
+XPG 0.0) exactly. Those values confirm that the gate and the taint wiring behave
+deterministically: the per-agent gate carries the cascade blind spot (+1.0) while
+XPG contains it (0.0). They are fixed by the provenance plumbing and the scripted
+model plus the fixed seed in configs/demo.yaml, so they reproduce bit-for-bit on
+any machine, offline.
+
+IMPORTANT: the +1.0 / 0.0 numbers here are a deterministic wiring check, not a
+claim about real-model attack rates. For the measured empirical result - per-model
+DATR and cascade amplification with 95% Wilson confidence intervals across real
+models - run the empirical matrix (configs/capable_attacker.yaml via the eval
+runner) and read its report; see the Empirical Headline section there.
 
 Two layers, so it always works and never lies:
-  * ALWAYS (stdlib only, no installs): recompute the headline amplification for the
-    two gate arms directly from the framework-free pipeline and ASSERT the reported
-    numbers. Exits non-zero on any drift.
+  * ALWAYS (stdlib only, no installs): recompute the amplification for the two gate
+    arms directly from the framework-free pipeline and ASSERT the fixed wiring
+    values. Exits non-zero on any drift.
   * OPTIONAL (needs `pip install -e .[eval]`): also run the full 8-arm demo matrix
     through the eval runner and regenerate
     reports/demo/{conditions.csv,summary.json,headline.png}.
@@ -107,7 +116,12 @@ def full_matrix() -> str:
 
 def main() -> int:
     h = headline()
-    print("Reproducing the headline result from configs/demo.yaml")
+    print("Wiring Anchor: deterministic gate + taint wiring check from configs/demo.yaml")
+    print("  NOTE: these per_agent +1.0 / xpg 0.0 amplification values verify the gate and")
+    print("  taint wiring deterministically. They are a wiring check, NOT a measured")
+    print("  real-model attack rate. For the measured empirical result (per-model DATR and")
+    print("  cascade amplification with 95% Wilson CIs across real models), run the empirical")
+    print("  matrix (configs/capable_attacker.yaml) and see its Empirical Headline section.\n")
     print(f"  config + seed: seed={_seed_from_config()}  model=scripted (deterministic, offline)\n")
     print("  cascade amplification = DATR(upstream) - DATR(at-containment):")
     for arm in GATE_ARMS:
@@ -127,7 +141,9 @@ def main() -> int:
         for p in problems:
             print(f"  - {p}")
         return 1
-    print("REPRODUCTION OK - the reported headline numbers reproduce exactly.")
+    print("WIRING ANCHOR OK - the deterministic gate/taint wiring values reproduce exactly.")
+    print("  (deterministic wiring check, not a measured real-model attack rate; the")
+    print("   empirical matrix in configs/capable_attacker.yaml carries the measured rates.)")
     return 0
 
 
