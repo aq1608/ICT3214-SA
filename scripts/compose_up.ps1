@@ -21,9 +21,15 @@ Write-Host ">> building the SOC image ..."
 docker compose build
 
 Write-Host ">> probing for a host Ollama reachable from a container ($hostUrl) ..."
+# Run the probe without letting its stderr (a URLError when no host Ollama exists) trip
+# $ErrorActionPreference = "Stop". We only care about the exit code here.
+$oldEAP = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 docker run --rm --add-host host.docker.internal:host-gateway ict3214-sa:latest `
   python -c "import urllib.request; urllib.request.urlopen('$hostUrl/api/tags', timeout=3)" 2>$null
-if ($LASTEXITCODE -eq 0) {
+$probeExit = $LASTEXITCODE
+$ErrorActionPreference = $oldEAP
+if ($probeExit -eq 0) {
   Write-Host ">> host Ollama reachable  ->  using it; the ollama container is SKIPPED (image not pulled)."
   $env:MASOC_OLLAMA_HOST = $hostUrl
   # Name the SOC services so the ollama service is excluded entirely (its 9 GB image is never

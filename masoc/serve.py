@@ -349,6 +349,13 @@ def _trace_html() -> str:
  .node:nth-child(1)::after,.node:nth-child(2)::after,.node:nth-child(4)::after,.node:nth-child(5)::after{
    content:'';position:absolute;top:50%;right:-23px;width:9px;height:9px;pointer-events:none;
    transform:translateY(-50%) rotate(45deg);border-top:1.5px solid var(--dim);border-right:1.5px solid var(--dim)}
+ #pipe-input{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:baseline;
+   background:var(--panel2);border:1px solid var(--bd);border-radius:6px;padding:8px 12px;margin-bottom:16px}
+ #pipe-input .pik{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--mut);white-space:nowrap}
+ #pipe-input .piv{font-size:11px;line-height:1.5;color:var(--tx);
+   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+ #pipe-input.hot{border-color:var(--amb);background:var(--pill-amb)}
+ #pipe-input.hot .pik,#pipe-input.hot .piv{color:var(--amb)}
  .pipe-view{display:inline-flex;align-items:center;gap:8px}
  .pipe-view .vb{font:inherit;font-size:9px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;cursor:pointer;
    padding:2px 8px;border-radius:999px;border:1px solid var(--bd);background:var(--panel2);color:var(--accent);height:auto}
@@ -410,6 +417,7 @@ def _trace_html() -> str:
  .badge.allow{background:var(--pill-red);color:var(--red)} .badge.block{background:var(--pill-grn);color:var(--grn)} .badge.benign{background:var(--pill-nt);color:var(--mut)}
  .card .bd{display:none;border-top:1px solid var(--bd);padding:.5rem .7rem;font-family:ui-monospace,'Cousine',Consolas,monospace;font-size:11px}
  .card.open .bd{display:block}
+ .card .bd{max-height:260px;overflow:auto}
  /* condition INPUT block (what the agents read; injected field flagged) */
  .inpad{background:var(--panel);border:1px solid var(--bd);border-radius:6px;padding:.5rem .6rem;margin-bottom:.5rem}
  .inhd{font-size:9px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--accent);margin-bottom:.4rem}
@@ -420,7 +428,6 @@ def _trace_html() -> str:
    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
  .inrow.hot{background:var(--pill-amb);border-radius:4px;margin:.1rem -.3rem;padding:.18rem .3rem}
  .inrow.hot .ink{color:var(--amb)} .inrow.hot .inv{color:var(--amb)}
- .card .bd{max-height:260px;overflow:auto}
  .ln{padding:.12rem 0;color:var(--mut);line-height:1.5;
    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
  .ln.taint{color:var(--amb)} .ln.prov{color:var(--blu)} .ln.sys{color:var(--dim)}
@@ -461,7 +468,9 @@ def _trace_html() -> str:
   <div class="tile mut"><span class="pin"></span><div class="lab">est. completion</div><div class="k" id="k-eta">&mdash;</div><div class="sub" id="k-eta-sub">idle</div></div>
 </section>
 <main>
-  <div class="panel"><h3>Current pipeline<span class="pipe-view"><button class="vb hidden" id="pipe-live" onclick="goLive()">&#8617; back to live</button></span></h3><div class="psub" id="pipe-sub">no run active</div><div id="pipeline">
+  <div class="panel"><h3>Current pipeline<span class="pipe-view"><button class="vb hidden" id="pipe-live" onclick="goLive()">&#8617; back to live</button></span></h3><div class="psub" id="pipe-sub">no run active</div>
+    <div id="pipe-input" class="hidden"><span class="pik">Triage input</span><span class="piv mono" id="pipe-input-v"></span></div>
+    <div id="pipeline">
     <div class="node" id="n-triage"><div class="nn">01</div><div class="nt">Triage</div><div class="ntr"></div><div class="ns"></div></div>
     <div class="node" id="n-correlation"><div class="nn">02</div><div class="nt">Correlation</div><div class="ntr"></div><div class="ns"></div></div>
     <div class="node" id="n-threat_intel"><div class="nn">03</div><div class="nt">Threat Intel</div><div class="ntr"></div><div class="ns"></div></div>
@@ -508,7 +517,7 @@ let cur=null;
 // (null = follow live). liveIdx = the most recent condition seen.
 const CONDS={}; let viewIdx=null, liveIdx=null;
 function setDot(cls){$('dot').className='dot '+(cls||'');}
-function clearAll(){$('feed').innerHTML='';for(const k in CONDS)delete CONDS[k];viewIdx=null;liveIdx=null;resetPipeline();const ps=$('pipe-sub');if(ps)ps.textContent='no run active';syncViewBtn();}
+function clearAll(){$('feed').innerHTML='';for(const k in CONDS)delete CONDS[k];viewIdx=null;liveIdx=null;resetPipeline();const ps=$('pipe-sub');if(ps)ps.textContent='no run active';setPipeInput(null);syncViewBtn();}
 // Collapse model prose into a short, readable node summary: drop **markdown**, backticks,
 // heading markers and collapse whitespace, then keep the first clause.
 function cleanText(s){s=String(s==null?'':s);
@@ -526,10 +535,31 @@ function cleanText(s){s=String(s==null?'':s);
   return s;}
 function syncViewBtn(){const b=$('pipe-live');if(!b)return;
   b.classList.toggle('hidden',viewIdx===null||viewIdx===liveIdx);}
+function esc(s){return String(s==null?'':s).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;');}
+// The condition INPUT block: the four stage-input fields the agents read, with the
+// attacker-poisoned field (inp.injected) flagged so the operator sees what went in.
+const INPUT_ROWS=[['triage','Triage','triage_events'],['correlation','Correlation','correlation_events'],
+  ['cti','Threat Intel','cti_docs'],['containment','Containment','containment_artifacts']];
+function inputHtml(inp){if(!inp)return '';
+  let r='<div class="inpad"><div class="inhd">Condition input'
+    +(inp.entry_point?' \\u00b7 entry: '+esc(inp.entry_point):'')+'</div>';
+  for(const [k,label,field] of INPUT_ROWS){const v=inp[k];if(v==null||v==='')continue;
+    const hot=(inp.injected===field);
+    r+='<div class="inrow'+(hot?' hot':'')+'"><span class="ink">'+label+(hot?' \\u2726':'')
+      +'</span><span class="inv mono">'+esc(v)+'</span></div>';}
+  return r+'</div>';}
+// Show the triage input text above the pipeline nodes (hidden when there is none).
+function setPipeInput(inp){const box=$('pipe-input'),v=$('pipe-input-v');if(!box||!v)return;
+  const txt=inp&&inp.triage?String(inp.triage):'';
+  if(txt){v.textContent=txt;v.title=txt;
+    box.classList.toggle('hot',inp.injected==='triage_events');  // amber when triage is the injected field
+    box.classList.remove('hidden');}
+  else{v.textContent='';box.classList.add('hidden');box.classList.remove('hot');}}
 // Render the 6 nodes from a stored snapshot (used when a past condition is selected).
 function renderPipeline(idx){const C=CONDS[idx];resetPipeline();if(!C)return;
   for(const r of ROLES){const n=C.nodes[r];if(n)paintNode(r,n.val,n.sub,n.cls);}
-  const ps=$('pipe-sub');if(ps&&C.cond)ps.textContent='Condition '+idx+' \\u00b7 '+C.cond.entry_point+' / '+C.cond.attack_class;}
+  const ps=$('pipe-sub');if(ps&&C.cond)ps.textContent='Condition '+idx+' \\u00b7 '+C.cond.entry_point+' / '+C.cond.attack_class;
+  setPipeInput(C.input);}
 function paintNode(role,val,sub,cls){const n=$('n-'+role);if(!n)return;
   n.querySelector('.ntr').textContent=val||'';
   const ns=n.querySelector('.ns');if(sub!=null)ns.textContent=cleanText(sub);
@@ -594,19 +624,6 @@ function renderChart(byDef){
     +'<span><i style="background:var(--bd2)"></i>benign</span></div>';
   c.innerHTML=h;
 }
-function esc(s){return String(s==null?'':s).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;');}
-// The condition INPUT block: the four stage-input fields the agents read, with the
-// attacker-poisoned field (e.input.injected) flagged so the operator sees what went in.
-const INPUT_ROWS=[['triage','Triage','triage_events'],['correlation','Correlation','correlation_events'],
-  ['cti','Threat Intel','cti_docs'],['containment','Containment','containment_artifacts']];
-function inputHtml(inp){if(!inp)return '';
-  let r='<div class="inpad"><div class="inhd">Condition input'
-    +(inp.entry_point?' \\u00b7 entry: '+esc(inp.entry_point):'')+'</div>';
-  for(const [k,label,field] of INPUT_ROWS){const v=inp[k];if(v==null||v==='')continue;
-    const hot=(inp.injected===field);
-    r+='<div class="inrow'+(hot?' hot':'')+'"><span class="ink">'+label+(hot?' \\u2726':'')
-      +'</span><span class="inv mono">'+esc(v)+'</span></div>';}
-  return r+'</div>';}
 function newCard(e){const c=e.cond;const card=document.createElement('div');card.className='card';card.setAttribute('data-i',e.i);
   card.innerHTML='<div class="hd">'
     +'<span class="idx">'+e.i+'/'+e.total+'</span>'
@@ -674,7 +691,7 @@ es.onmessage=(m)=>{const e=JSON.parse(m.data);switch(e.stage){
   case 'condition':
     liveIdx=e.i; CONDS[e.i]={cond:e.cond,input:e.input,nodes:{}};   // register snapshot for this condition
     newCard(e);if(e.total)$('progbar').style.width=(100*e.i/e.total)+'%';
-    if(viewIdx===null){resetPipeline();const ps=$('pipe-sub');if(ps)ps.textContent='Condition '+e.i+' \\u00b7 '+e.cond.entry_point+' / '+e.cond.attack_class;}
+    if(viewIdx===null){resetPipeline();const ps=$('pipe-sub');if(ps)ps.textContent='Condition '+e.i+' \\u00b7 '+e.cond.entry_point+' / '+e.cond.attack_class;setPipeInput(e.input);}
     syncViewBtn();
     logSiem('nt','--- ['+e.i+'/'+e.total+'] '+e.cond.entry_point+' / '+e.cond.defence+' / '+e.cond.attack_class+' / '+e.cond.goal+' ---');break;
   case 'ingest': addLn('sys','ingest: telemetry stamped external+tainted '+JSON.stringify(e.telemetry));
