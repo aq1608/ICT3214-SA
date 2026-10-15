@@ -112,6 +112,11 @@ services:
     command: ["python", "-m", "eval", "--config", "configs/signing.yaml"]
     volumes:
       - ./reports:/app/reports
+      # Datasets are .dockerignored (not baked into the image). Bind-mount the host data/
+      # read-only so real-substrate configs (e.g. cascade_real_bgl / full_real_bgl_qwen) read
+      # the host's parsed logs — and so host edits to the structured CSVs are picked up here
+      # instead of the loader silently falling back to the tiny bundled samples.
+      - ./data:/app/data:ro
     restart: "no"
     networks: [lab_net]
 
