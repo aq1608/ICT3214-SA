@@ -10,8 +10,9 @@ venv/
 .git/
 .gitignore
 
-# Generated outputs and fetched datasets are rebuilt inside the image;
-# keep only the tracked dataset citation.
+# Generated outputs are rebuilt inside the image.
 reports/
-data/*
-!data/SOURCES.txt
+
+# NOTE: the entire data/ directory (including the multi-GB full Loghub releases) is now
+# BAKED INTO the image so every real-substrate config runs self-contained with no host
+# bind-mount. This makes the image large (~3+ GB); build context + image size grow accordingly.

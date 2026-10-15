@@ -16,6 +16,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 COPY . /app
+# Datasets are baked into the image (data/ is no longer .dockerignored) so real-substrate
+# configs run self-contained with no host bind-mount. `COPY . /app` already brings them in;
+# this explicit line documents the intent (and keeps data if the broad COPY is ever narrowed).
+COPY data/ /app/data/
 
 # masoc.core has ZERO third-party deps. We install:
 #   eval,dev  -> the matrix + test suite (the default offline/scripted path)
