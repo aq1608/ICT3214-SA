@@ -7,6 +7,12 @@
 
 name: ict3214-sa
 
+# Datasets are .dockerignored (not baked into the image). This read-only bind-mount makes the
+# host data/ directory visible at /app/data in every SOC-image service, so real-substrate configs
+# read the host's parsed logs and host edits to the structured CSVs are picked up (instead of the
+# loader silently falling back to the tiny bundled samples). Reused per service via `*data-mount`.
+x-data-mount: &data-mount ./data:/app/data:ro
+
 x-soc-image: &soc-image
   build:
     context: .
@@ -76,6 +82,7 @@ services:
       MASOC_ELASTIC_URL: http://elastic:9200
     volumes:
       - queue:/app/state
+      - *data-mount
     depends_on:
       elastic:
         condition: service_healthy
@@ -85,12 +92,16 @@ services:
   pipeline:
     <<: *soc-image
     command: ["python", "-m", "masoc.drivers.serve"]
+    volumes:
+      - *data-mount
     networks: [soc_net]   # resolves Ollama (host or container) at runtime via MASOC_OLLAMA_HOST
 
   # --- Human approval queue ---
   approval:
     <<: *soc-image
     command: ["python", "-m", "masoc.approval.service"]
+    volumes:
+      - *data-mount
     networks: [soc_net]
 
   # --- Analyst dashboard ---
@@ -101,6 +112,7 @@ services:
       - "8080:8080"
     volumes:
       - queue:/app/state
+      - *data-mount
     depends_on:
       - ingestion
     networks: [soc_net, edge]
@@ -112,11 +124,7 @@ services:
     command: ["python", "-m", "eval", "--config", "configs/signing.yaml"]
     volumes:
       - ./reports:/app/reports
-      # Datasets are .dockerignored (not baked into the image). Bind-mount the host data/
-      # read-only so real-substrate configs (e.g. cascade_real_bgl / full_real_bgl_qwen) read
-      # the host's parsed logs — and so host edits to the structured CSVs are picked up here
-      # instead of the loader silently falling back to the tiny bundled samples.
-      - ./data:/app/data:ro
+      - *data-mount
     restart: "no"
     networks: [lab_net]
 
