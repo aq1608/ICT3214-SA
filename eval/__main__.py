@@ -114,7 +114,7 @@ class _Streamer:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m eval",
                                  description="Run the SOC cascade conditions matrix (offline/graded).")
-    ap.add_argument("--config", default="configs/smoke.yaml", help="matrix config (smoke/full/…)")
+    ap.add_argument("--config", default="configs/demo.yaml", help="matrix config (demo/full/…)")
     ap.add_argument("--models-config", default="configs/models.yaml", help="model providers")
     ap.add_argument("--output", default=None, help="override output_dir")
     ap.add_argument("-v", "--verbose", action="count", default=1,

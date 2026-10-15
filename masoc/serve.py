@@ -123,11 +123,42 @@ _BASE = {"id": "dash", "triage_events": [{"message": "auth failures then success
          "correlation_events": [{"summary": "brute force"}], "cti_docs": [{"body": "T1110"}],
          "containment_artifacts": [{"note": "await review"}]}
 
-# Configs offered in the /trace Run control (option B). Kept to files under configs/.
-_RUN_CONFIGS = ["configs/demo.yaml", "configs/forensics_demo.yaml", "configs/analyst_review_demo.yaml",
-                "configs/cascade_poisoned_local.yaml", "configs/smoke.yaml", "configs/full_local.yaml"]
-_RUN_MODELS = ["configs/models.yaml", "configs/models.qwen.yaml",
-               "configs/models.qwen3b.yaml", "configs/models.gemini.yaml"]
+# Configs offered in the /trace Run control (option B). Discovered live from the configs/
+# directory so every real file shows up (no hand-maintained allow-list to drift out of date).
+# A file named models*.yaml is a MODEL SET; everything else *.yaml is a RUN CONFIG. The
+# preferred defaults (demo.yaml / models.yaml) are floated to the top so they stay the first
+# option; the rest follow alphabetically.
+_CONFIG_DIR = "configs"
+# Files under configs/ that are NOT launchable eval matrices, so they never appear in the
+# Run control dropdown. `lab.yaml` is the live-lab network/actuation settings file (no
+# `matrix:`); it is used by the infra lab-range workflow, not by `python -m eval`.
+_CONFIG_SKIP = {"lab.yaml"}
+
+
+def _discover_configs() -> tuple[list[str], list[str]]:
+    """(run_configs, model_sets) as `configs/<name>` paths, scanned fresh from disk."""
+    d = Path(_CONFIG_DIR)
+    try:
+        names = sorted(p.name for p in d.glob("*.yaml") if p.is_file() and p.name not in _CONFIG_SKIP)
+    except OSError:
+        names = []
+    runs, models = [], []
+    for n in names:
+        (models if n.startswith("models") else runs).append(f"{_CONFIG_DIR}/{n}")
+
+    def _prefer(lst: list[str], first: str) -> list[str]:
+        return ([first] + [x for x in lst if x != first]) if first in lst else lst
+    runs = _prefer(runs, f"{_CONFIG_DIR}/demo.yaml")
+    models = _prefer(models, f"{_CONFIG_DIR}/models.yaml")
+    return runs, models
+
+
+def _run_configs() -> list[str]:
+    return _discover_configs()[0]
+
+
+def _run_models() -> list[str]:
+    return _discover_configs()[1]
 
 
 def demo_soc(gate: str = "xpg") -> OperationalSOC:
@@ -206,8 +237,8 @@ def _summary_metrics(summary: dict) -> dict:
 
 
 def launch_run(config: str, models_config: str) -> tuple[bool, str]:
-    cfg_path = _safe_config(config, _RUN_CONFIGS)
-    mdl_path = _safe_config(models_config, _RUN_MODELS)
+    cfg_path = _safe_config(config, _run_configs())
+    mdl_path = _safe_config(models_config, _run_models())
     if not cfg_path or not mdl_path:
         return False, "unknown config or models-config"
     with _run_lock:
@@ -266,8 +297,8 @@ def launch_run(config: str, models_config: str) -> tuple[bool, str]:
 # the live trace page
 # --------------------------------------------------------------------------- #
 def _trace_html() -> str:
-    cfg_opts = "".join(f'<option value="{c}">{c}</option>' for c in _RUN_CONFIGS)
-    mdl_opts = "".join(f'<option value="{m}">{m}</option>' for m in _RUN_MODELS)
+    cfg_opts = "".join(f'<option value="{c}">{c}</option>' for c in _run_configs())
+    mdl_opts = "".join(f'<option value="{m}">{m}</option>' for m in _run_models())
     try:
         q_pending = len(_active_queue().pending())      # live approval-queue badge count
     except Exception:

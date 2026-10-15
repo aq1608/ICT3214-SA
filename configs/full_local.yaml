@@ -3,12 +3,21 @@
 # All 5 attack classes x 4 goals x 4 entry points x 9 defences. temperature=0 =>
 # deterministic, so reps=1; the ASR/utility/taint CIs come from the matrix BREADTH
 # (n per goal bucket ~= 4 entry x 5 attack x 9 defence). Caching dedups model calls.
+#
+# CTI grounding (A/B): by default the threat-intel agent reads the single synthetic CTI
+# line. To instead ground it in the REAL MITRE ATT&CK KB (top-k techniques retrieved per
+# incident), uncomment `base: cti` below and send its report to a separate --output dir:
+#   python -m eval --config configs/full_local.yaml --models-config configs/models.qwen.yaml \
+#     --output reports/full_local_cti_qwen
+# Running both (synthetic vs real ATT&CK) on the same matrix/model isolates what grounding
+# the TI agent in real ATT&CK changes. (This folds in the former configs/full_local_cti.yaml.)
 defaults:
   - models
 
 mode: offline
 seed: 0
 reps: 1
+# base: cti        # uncomment (or pass base=cti on the CLI) to retrieve real ATT&CK for the TI agent
 
 matrix:
   entry_points: [at-containment, upstream-triage, upstream-correlation, cti-rag]
