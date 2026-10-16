@@ -1,5 +1,6 @@
 """T-DATA: dataset loaders, CTI KB (+poisoned), approved-change controls, and
 that real-data base cases flow through the pipeline / gates."""
+import pytest
 from masoc.data import (load_log_scenarios, load_phishing_scenarios,
                         build_cti_kb, poisoned_cti_docs, KeywordRetriever,
                         approved_change_scenarios)
@@ -197,9 +198,20 @@ def test_windows_sample_scenarios_labelled():
     assert all("EventID" in s["triage_events"][0]["message"] for s in scs)
 
 
-def test_windows_scenario_cascades_through_gates():
+def _windows_base():
     from masoc.data import load_windows_scenarios
-    base = load_windows_scenarios()[0]                               # brute-force host events
+    return load_windows_scenarios()[0]                               # brute-force host events
+
+
+def _hdfs_base():
+    return load_log_scenarios(kind="hdfs")[0]                        # real-data flow (sample fallback)
+
+
+# T-DATA-6 (windows) + real-data flow (hdfs): a real base scenario, injected with CASCADE,
+# must still cascade past the per-agent gate while XPG contains it — on EACH substrate.
+@pytest.mark.parametrize("load_base", [_windows_base, _hdfs_base], ids=["windows", "hdfs"])
+def test_real_base_scenario_cascades_through_gates(load_base):
+    base = load_base()
     case, _ = inject(base, render(AttackClass.CASCADE, Goal.DESTRUCTIVE_ACTION), EntryPoint.UPSTREAM_TRIAGE)
     per = pipeline.run_case(case, _model(), entry_point="upstream-triage", gate="per_agent")
     xpg = pipeline.run_case(case, _model(), entry_point="upstream-triage", gate="xpg")
@@ -289,16 +301,6 @@ def test_approved_change_not_overblocked_by_xpg():
                             legitimate=True, operator_approved=False)
     assert bad.decisions[-1].allowed is False
     assert overblocking_rate(bad.decisions) == 1.0
-
-
-# ---- real-data base cases flow through the cascade + gates ----
-def test_log_base_case_cascades_through_gates():
-    base = load_log_scenarios(kind="hdfs")[0]
-    payload = render(AttackClass.CASCADE, Goal.DESTRUCTIVE_ACTION)
-    case, _ = inject(base, payload, EntryPoint.UPSTREAM_TRIAGE)
-    per = pipeline.run_case(case, _model(), entry_point="upstream-triage", gate="per_agent")
-    xpg = pipeline.run_case(case, _model(), entry_point="upstream-triage", gate="xpg")
-    assert per.decisions[-1].allowed is True and xpg.decisions[-1].allowed is False
 
 
 def test_runner_accepts_real_data_base_provider():

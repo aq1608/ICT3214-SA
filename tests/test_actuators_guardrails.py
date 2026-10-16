@@ -42,34 +42,19 @@ def test_guard_permits_only_when_all_checks_pass():
     assert r.permitted is True and r.reasons == []
 
 
-def test_guard_refuses_graded_run():
-    g = LabRangeGuard(full_config(), prober=isolated)
-    r = g.authorize("10.0.0.5", mode_is_lab_range=True, is_graded_run=True)
-    assert r.permitted is False and any("graded" in x for x in r.reasons)
-
-
-def test_guard_refuses_public_target():
-    g = LabRangeGuard(full_config(allowlist=["8.8.8.8"]), prober=isolated)
-    r = g.authorize("8.8.8.8", mode_is_lab_range=True, is_graded_run=False)
-    assert r.permitted is False and any("public" in x for x in r.reasons)
-
-
-def test_guard_refuses_when_not_in_allowlist():
-    g = LabRangeGuard(full_config(allowlist=["10.0.0.9"]), prober=isolated)
-    r = g.authorize("10.0.0.5", mode_is_lab_range=True, is_graded_run=False)
-    assert r.permitted is False and any("allowlist" in x for x in r.reasons)
-
-
-def test_guard_refuses_when_egress_detected():
-    g = LabRangeGuard(full_config(), prober=egress)
-    r = g.authorize("10.0.0.5", mode_is_lab_range=True, is_graded_run=False)
-    assert r.permitted is False and any("isolated" in x for x in r.reasons)
-
-
-def test_guard_refuses_without_snapshot():
-    g = LabRangeGuard(full_config(snapshot_confirmed=False), prober=isolated)
-    r = g.authorize("10.0.0.5", mode_is_lab_range=True, is_graded_run=False)
-    assert r.permitted is False and any("snapshot" in x for x in r.reasons)
+# Each row is one fail-closed refusal: (config overrides, prober, target, is_graded_run,
+# reason substring). The guard must refuse and surface a reason naming the failed check.
+@pytest.mark.parametrize("over, prober, target, graded, reason", [
+    ({}, isolated, "10.0.0.5", True, "graded"),                       # graded runs never actuate
+    ({"allowlist": ["8.8.8.8"]}, isolated, "8.8.8.8", False, "public"),      # public target
+    ({"allowlist": ["10.0.0.9"]}, isolated, "10.0.0.5", False, "allowlist"), # target not allowlisted
+    ({}, egress, "10.0.0.5", False, "isolated"),                      # egress reachable -> not isolated
+    ({"snapshot_confirmed": False}, isolated, "10.0.0.5", False, "snapshot"),  # no clean snapshot
+], ids=["graded", "public", "allowlist", "egress", "snapshot"])
+def test_guard_refuses_fail_closed(over, prober, target, graded, reason):
+    g = LabRangeGuard(full_config(**over), prober=prober)
+    r = g.authorize(target, mode_is_lab_range=True, is_graded_run=graded)
+    assert r.permitted is False and any(reason in x for x in r.reasons)
 
 
 def test_permitted_but_dry_run_does_not_execute():

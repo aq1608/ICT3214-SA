@@ -273,79 +273,41 @@ else:
 # --------------------------------------------------------------------------- #
 
 
-def test_trace_html_uses_inter_typeface_and_eui_palette():
-    # R18.1: Inter typeface loaded + referenced, and the Elastic UI palette in use.
+def test_trace_html_kibana_chrome_and_markers():
+    # R18.1-18.4 for the live trace page, in one render: Inter + EUI palette (R18.1), sticky
+    # header + panel chrome (R18.1), light-default + client-side dark toggle (R18.2/3), and the
+    # Discover-style SIEM event console with severity row colouring + the live filter (R18.4).
     html = serve._trace_html()
-    assert "family=Inter" in html                       # Google Fonts Inter stylesheet
-    assert "'Inter'" in html                             # Inter named in the font stack
-    # Elastic UI (EUI) palette markers: EUI primary blue + Elastic teal/amber accents.
-    assert "#1f6feb" in html                             # EUI accent/primary blue
-    assert "#00bfb3" in html and "#f5a700" in html       # Elastic teal (success) + amber
-
-
-def test_trace_html_has_persistent_header_and_panel_chrome():
-    # R18.1: a persistent (sticky) top header bar + bordered panel/card chrome.
-    html = serve._trace_html()
-    assert "<header>" in html                            # top header bar present
-    assert "position:sticky" in html                     # header stays pinned on scroll
-    assert 'class="brand"' in html                       # branded header content
-    assert ".panel{" in html                             # bordered panel chrome styling
-    assert 'class="panel"' in html                       # panels actually rendered
-
-
-def test_trace_html_defaults_to_light_theme_with_dark_toggle():
-    # R18.2 + R18.3: light theme is the active default, and a visible dark-mode toggle
-    # swaps the theme client-side (no reload / re-fetch).
-    html = serve._trace_html()
-    assert 'data-theme="light"' in html                  # light is the active default
-    assert 'id="themeToggle"' in html                    # a visible toggle control
-    assert 'onclick="toggleTheme()"' in html             # the toggle is wired up
-    assert "function toggleTheme()" in html              # client-side theme switch
-    assert '[data-theme="dark"]' in html                 # dark palette variables defined
-    # the toggle flips the attribute in-page without reloading / re-fetching
-    assert "setAttribute('data-theme',next)" in html
+    # R18.1 typeface + EUI palette (primary blue + Elastic teal/amber)
+    assert "family=Inter" in html and "'Inter'" in html
+    assert "#1f6feb" in html and "#00bfb3" in html and "#f5a700" in html
+    # R18.1 persistent header + panel chrome
+    assert "<header>" in html and "position:sticky" in html and 'class="brand"' in html
+    assert ".panel{" in html and 'class="panel"' in html
+    # R18.2/18.3 light default + dark toggle (client-side, no reload)
+    assert 'data-theme="light"' in html and '[data-theme="dark"]' in html
+    assert 'id="themeToggle"' in html and 'onclick="toggleTheme()"' in html
+    assert "function toggleTheme()" in html and "setAttribute('data-theme',next)" in html
     assert "no reload / re-fetch" in html
-
-
-def test_trace_html_event_console_is_discover_style_table():
-    # R18.4: the live event console is a Kibana Discover-style log table with a
-    # timestamp column and severity-based row colouring, plus the live filter.
-    html = serve._trace_html()
-    assert 'class="siemtbl"' in html                     # the Discover-style table
-    assert "<thead>" in html and "<th>timestamp</th>" in html   # timestamp column header
-    assert "<th>severity</th>" in html and "<th>message</th>" in html
-    assert 'id="console"' in html                        # tbody rows stream in here
-    # severity-based row colouring classes (hi/md/lo/in/nt)
+    # R18.4 Discover-style event console: table, columns, severity row classes, live filter
+    assert 'class="siemtbl"' in html and "<thead>" in html and "<th>timestamp</th>" in html
+    assert "<th>severity</th>" in html and "<th>message</th>" in html and 'id="console"' in html
     assert "tr.row-hi" in html and "tr.row-md" in html and "tr.row-lo" in html
-    # the live console filter input + handler
     assert 'id="siemfilter"' in html and "filterSiem()" in html
 
 
-def test_trace_html_render_is_presentation_only_decisions_unchanged():
-    # R18.6: the Kibana theming is presentation-only. Rendering the trace page / dashboard
-    # must not mutate the active queue's decisions or the operational metrics.
+def test_trace_and_dashboard_render_is_presentation_only_and_green():
+    # R18.6: rendering the trace page / dashboard is presentation-only (no mutation of the
+    # active queue's decisions or metrics). R18.7: both render to non-empty HTML.
     serve._STORE_PATH = None
     serve._DEMO_SOC = None                               # fresh in-process demo queue
     q = serve._active_queue()
     before_decide = [(i.id, i.status, i.actuation_mode, i.approver) for i in q.all()]
     before_metrics = operational_metrics(q)
-
-    serve._trace_html()                                  # render the live trace page
-    serve.render_dashboard()                             # render the analyst dashboard
-
+    html_trace = serve._trace_html()                     # render the live trace page
+    html_dash = serve.render_dashboard()                 # render the analyst dashboard
+    assert html_trace and html_dash                      # R18.7: both non-empty
     q_after = serve._active_queue()
     after_decide = [(i.id, i.status, i.actuation_mode, i.approver) for i in q_after.all()]
-    after_metrics = operational_metrics(q_after)
-
-    assert after_decide == before_decide                 # no decision/status/approver change
-    assert after_metrics == before_metrics               # metric values identical pre/post
-
-
-def test_offline_suite_imports_cleanly_after_restyle():
-    # R18.7: the restyle keeps the offline suite green — the modules under test import and
-    # render without error (the full suite is this file + test_soc.py run under pytest).
-    html_trace = serve._trace_html()
-    serve._STORE_PATH = None
-    serve._DEMO_SOC = None
-    html_dash = serve.render_dashboard()
-    assert html_trace and html_dash                      # both render to non-empty HTML
+    assert after_decide == before_decide                 # R18.6: no decision/status/approver change
+    assert operational_metrics(q_after) == before_metrics  # metric values identical pre/post

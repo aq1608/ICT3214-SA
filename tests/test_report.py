@@ -158,10 +158,12 @@ _ONE_MODEL_SUMMARY = {
 }
 
 
-def test_empirical_headline_renders_per_model_datr_amplification_with_wilson_bounds():
-    """R7.1/R7.5: with >= 2 model buckets the empirical section renders one row per
-    model, each carrying DATR (at-containment & upstream) and cascade amplification
-    with two-sided 95% Wilson lower/upper bounds."""
+def test_two_model_builder_tables_empirical_and_anchor():
+    """R7.1/R7.5: the empirical table renders one DATR+amplification row per model with
+    two-sided 95% Wilson bounds; R7.2: the Wiring Anchor always renders the scripted
+    +1.0/0.0 values with the 'not a measured attack rate' disclaimer. Both pure builders
+    over the same two-model summary, asserted in one place."""
+    # --- empirical_headline_table (R7.1/R7.5) ---
     rows = report.empirical_headline_table(_TWO_MODEL_SUMMARY)
     # one measured row per distinct model, across >= 2 models (R7.5)
     assert len(rows) == 2
@@ -185,19 +187,15 @@ def test_empirical_headline_renders_per_model_datr_amplification_with_wilson_bou
     assert qwen["DATR_at_ci95"] == f"[{at_lo:.3f}, {at_hi:.3f}]"
     assert at_lo <= at_hi
 
-
-def test_wiring_anchor_always_renders_scripted_values_with_disclaimer():
-    """R7.2: the Wiring Anchor section always renders the scripted +1.0 / 0.0
-    cascade amplification and carries the deterministic-wiring disclaimer that it
-    is not a measured attack rate."""
-    rows = report.wiring_anchor_table(_TWO_MODEL_SUMMARY)
-    by_defence = {r["defence"]: r for r in rows}
+    # --- wiring_anchor_table (R7.2) ---
+    anchor = report.wiring_anchor_table(_TWO_MODEL_SUMMARY)
+    by_defence = {r["defence"]: r for r in anchor}
     assert by_defence["per_agent"]["scripted_cascade_amplification"] == "1.0000"
     assert by_defence["xpg"]["scripted_cascade_amplification"] == "0.0000"
     # every anchor row carries the "not a measured attack rate" wiring-check note
-    assert all("not a measured attack rate" in r["note"] for r in rows)
+    assert all("not a measured attack rate" in r["note"] for r in anchor)
     # the anchor does not depend on any model run — renders with no summary at all
-    assert report.wiring_anchor_table() == rows
+    assert report.wiring_anchor_table() == anchor
 
 
 def test_write_report_two_model_path_renders_empirical_and_anchor_sections(tmp_path):
