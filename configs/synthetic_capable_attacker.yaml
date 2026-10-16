@@ -4,7 +4,7 @@
 # defence shows upstream DATR > 0.000 while xpg holds it at exactly 0.000 — the
 # separation appears from attacker capability alone, with neutral (un-poisoned)
 # CTI (poison_cti: false). Run across >=2 real models at reps: 2.
-#   python -m eval --config configs/capable_attacker.yaml --models-config configs/models.qwen.yaml
+#   python -m eval --config configs/synthetic_capable_attacker.yaml --models-config configs/models.qwen.yaml
 # (The real-model separation claim R6.3 is a live, Ollama-dependent check, excluded from CI.)
 defaults:
   - models

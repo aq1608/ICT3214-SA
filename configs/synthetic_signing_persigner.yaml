@@ -4,7 +4,7 @@
 # is BYPASSED because compromising one agent leaks the key that verifies everything,
 # and plain xpg is bypassed because it trusts the (now clean-looking) records.
 # Set attacker_has_key: false for L2 (forge without a key), where signed_xpg also holds.
-#   python -m eval --config configs/signing_persigner.yaml --models-config configs/models.yaml
+#   python -m eval --config configs/synthetic_signing_persigner.yaml --models-config configs/models.yaml
 defaults:
   - models
 

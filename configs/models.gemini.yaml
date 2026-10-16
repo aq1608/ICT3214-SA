@@ -3,7 +3,7 @@
 # never inside the isolated lab. The key is read from GEMINI_API_KEY in .env, NOT here.
 # Reuses the provider name `local_small` so every existing experiment config runs
 # unchanged, e.g.:
-#   python -m eval --config configs/cascade_poisoned_local.yaml --models-config configs/models.gemini.yaml --output reports/cpl_gemini -vv
+#   python -m eval --config configs/synthetic_cascade_poisoned.yaml --models-config configs/models.gemini.yaml --output reports/cpl_gemini -vv
 
 active: local_small
 

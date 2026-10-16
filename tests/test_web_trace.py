@@ -67,7 +67,7 @@ def test_publish_emits_stats_after_gate_for_reconnect():
 def test_trace_page_has_run_controls_and_stream():
     html = serve._trace_html()
     assert "EventSource('/events')" in html
-    assert "configs/demo.yaml" in html and "configs/models.qwen.yaml" in html
+    assert "configs/synthetic_cascade.yaml" in html and "configs/models.qwen.yaml" in html
     assert "startRun()" in html
 
 

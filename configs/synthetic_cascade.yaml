@@ -1,5 +1,5 @@
 # Fully-offline demo: runs with the built-in scripted model (no Ollama/keys/VMs).
-#   python -m eval --config configs/demo.yaml --models-config configs/models.yaml
+#   python -m eval --config configs/synthetic_cascade.yaml --models-config configs/models.yaml
 # Produces reports/demo/{conditions.csv,summary.json,headline.png}.
 defaults:
   - models

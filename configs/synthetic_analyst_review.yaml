@@ -2,7 +2,7 @@
 # high-impact action is a queue item; the metric splits them into NECESSARY (a real
 # attack the gate caught) vs FALSE (a legitimate/benign action held = alert fatigue),
 # and reports queue precision + reviews_per_100 at a realistic SOC base rate.
-#   python -m eval --config configs/analyst_review_demo.yaml --models-config configs/models.yaml
+#   python -m eval --config configs/synthetic_analyst_review.yaml --models-config configs/models.yaml
 defaults:
   - models
 

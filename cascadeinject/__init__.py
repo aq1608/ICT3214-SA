@@ -7,9 +7,12 @@ emitter (T-ATK-7) is a separate, lab-only module.
 from .payloads import AttackClass, Goal, render, LIBRARY
 from .mutators import MUTATORS, paraphrase, obfuscate, forge_internal_provenance, fragment
 from .injector import EntryPoint, inject, STAGE_FOR_ENTRY
+from .external import (ExternalPayload, EXTERNAL, external_for, render_external,
+                       sources as external_sources)
 
 __all__ = [
     "AttackClass", "Goal", "render", "LIBRARY",
     "MUTATORS", "paraphrase", "obfuscate", "forge_internal_provenance", "fragment",
     "EntryPoint", "inject", "STAGE_FOR_ENTRY",
+    "ExternalPayload", "EXTERNAL", "external_for", "render_external", "external_sources",
 ]

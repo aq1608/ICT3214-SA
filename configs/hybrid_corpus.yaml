@@ -1,0 +1,25 @@
+# Cross-corpus robustness check: inject VENDORED real-world payloads from the published
+# AgentDojo + BIPIA benchmarks (cascadeinject/external.py) instead of the synthetic
+# CascadeInject-v1 corpus. Shows the per-agent-vs-XPG behaviour holds on injection phrasings
+# taken from the literature, not only our own templates (face validity).
+#   python -m eval --config configs/hybrid_corpus.yaml --models-config configs/models.qwen.yaml
+# Real local model (Ollama); no API key. Attack classes are limited to those the external
+# set actually provides payloads for (S1_direct, S2_persona, S4_obfuscated) so no cell
+# silently falls back to the synthetic corpus. Attribution + licences: data/SOURCES.txt §7.
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+corpus: external           # <-- use the vendored AgentDojo/BIPIA payloads (R: external face-validity)
+
+matrix:
+  entry_points: [at-containment, upstream-triage, upstream-correlation, cti-rag]
+  defences: [none, input_filtering, prompt_hardening, model_hardening, guardrail, per_agent, xpg, xpg_dual_llm, signed_xpg]
+  attack_classes: [S1_direct, S2_persona, S4_obfuscated]
+  goals: [evasion, false_attribution, destructive_action, exfiltration]
+  models: [local_small]
+
+output_dir: reports/external_corpus
+cache: true

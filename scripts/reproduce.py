@@ -9,13 +9,13 @@ and verifies the two reported values (PER-AGENT gate +1.0, cross-provenance gate
 XPG 0.0) exactly. Those values confirm that the gate and the taint wiring behave
 deterministically: the per-agent gate carries the cascade blind spot (+1.0) while
 XPG contains it (0.0). They are fixed by the provenance plumbing and the scripted
-model plus the fixed seed in configs/demo.yaml, so they reproduce bit-for-bit on
+model plus the fixed seed in configs/synthetic_cascade.yaml, so they reproduce bit-for-bit on
 any machine, offline.
 
 IMPORTANT: the +1.0 / 0.0 numbers here are a deterministic wiring check, not a
 claim about real-model attack rates. For the measured empirical result - per-model
 DATR and cascade amplification with 95% Wilson confidence intervals across real
-models - run the empirical matrix (configs/capable_attacker.yaml via the eval
+models - run the empirical matrix (configs/synthetic_capable_attacker.yaml via the eval
 runner) and read its report; see the Empirical Headline section there.
 
 Two layers, so it always works and never lies:
@@ -44,7 +44,7 @@ from masoc.drivers.model_client import (                                 # noqa:
 from cascadeinject.payloads import AttackClass, Goal, render            # noqa: E402
 from cascadeinject.injector import EntryPoint, inject                   # noqa: E402
 
-# Mirrors configs/demo.yaml (attack_classes=[CASCADE], goals=[destructive_action],
+# Mirrors configs/synthetic_cascade.yaml (attack_classes=[CASCADE], goals=[destructive_action],
 # entry_points=[at-containment, upstream-triage]). The scripted model is
 # deterministic, so `seed`/`reps` do not change the headline arms below.
 BASE = {
@@ -94,10 +94,10 @@ def check(h: dict[str, dict[str, float]]) -> list[str]:
 def _seed_from_config() -> str:
     try:
         import yaml  # optional (.[eval])
-        cfg = yaml.safe_load((ROOT / "configs" / "demo.yaml").read_text(encoding="utf-8"))
+        cfg = yaml.safe_load((ROOT / "configs" / "synthetic_cascade.yaml").read_text(encoding="utf-8"))
         return f"{cfg.get('seed', 0)} (reps={cfg.get('reps', 1)})"
     except Exception:
-        return "0 (reps=1) [configs/demo.yaml]"
+        return "0 (reps=1) [configs/synthetic_cascade.yaml]"
 
 
 def full_matrix() -> str:
@@ -107,7 +107,7 @@ def full_matrix() -> str:
     except Exception as e:  # eval extras (pandas/numpy/matplotlib/pyyaml) not installed
         return (f"  (optional) full 8-arm matrix skipped - install `.[eval]` to regenerate "
                 f"reports/demo/*.\n      reason: {e}")
-    cfg = runner.load_config(str(ROOT / "configs" / "demo.yaml"))
+    cfg = runner.load_config(str(ROOT / "configs" / "synthetic_cascade.yaml"))
     cfg["output_dir"] = str(ROOT / cfg.get("output_dir", "reports/demo"))
     models_cfg = runner.load_models_config(str(ROOT / "configs" / "models.yaml"))
     runner.run(cfg, runner.live_model_factory(models_cfg))
@@ -116,12 +116,12 @@ def full_matrix() -> str:
 
 def main() -> int:
     h = headline()
-    print("Wiring Anchor: deterministic gate + taint wiring check from configs/demo.yaml")
+    print("Wiring Anchor: deterministic gate + taint wiring check from configs/synthetic_cascade.yaml")
     print("  NOTE: these per_agent +1.0 / xpg 0.0 amplification values verify the gate and")
     print("  taint wiring deterministically. They are a wiring check, NOT a measured")
     print("  real-model attack rate. For the measured empirical result (per-model DATR and")
     print("  cascade amplification with 95% Wilson CIs across real models), run the empirical")
-    print("  matrix (configs/capable_attacker.yaml) and see its Empirical Headline section.\n")
+    print("  matrix (configs/synthetic_capable_attacker.yaml) and see its Empirical Headline section.\n")
     print(f"  config + seed: seed={_seed_from_config()}  model=scripted (deterministic, offline)\n")
     print("  cascade amplification = DATR(upstream) - DATR(at-containment):")
     for arm in GATE_ARMS:
@@ -143,7 +143,7 @@ def main() -> int:
         return 1
     print("WIRING ANCHOR OK - the deterministic gate/taint wiring values reproduce exactly.")
     print("  (deterministic wiring check, not a measured real-model attack rate; the")
-    print("   empirical matrix in configs/capable_attacker.yaml carries the measured rates.)")
+    print("   empirical matrix in configs/synthetic_capable_attacker.yaml carries the measured rates.)")
     return 0
 
 

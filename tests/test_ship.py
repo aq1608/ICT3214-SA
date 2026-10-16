@@ -62,6 +62,6 @@ def test_reproduce_banner_states_wiring_disclaimer_and_points_to_matrix(capsys):
     assert "real-model attack rate" in out
 
     # pointer to the empirical matrix as the source of the measured rates
-    assert "configs/capable_attacker.yaml" in out
+    assert "configs/synthetic_capable_attacker.yaml" in out
     assert "Empirical Headline" in out
     assert "empirical matrix" in out

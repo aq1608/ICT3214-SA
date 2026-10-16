@@ -26,7 +26,7 @@ def test_cli_help_exits():
 
 def test_cli_runs_offline_demo(tmp_path):
     pytest.importorskip("yaml")
-    rc = main(["--config", str(ROOT / "configs" / "demo.yaml"),
+    rc = main(["--config", str(ROOT / "configs" / "synthetic_cascade.yaml"),
                "--models-config", str(ROOT / "configs" / "models.yaml"),
                "--output", str(tmp_path)])
     assert rc == 0

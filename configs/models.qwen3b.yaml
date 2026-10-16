@@ -2,7 +2,7 @@
 # `ollama` service). Use this in the dashboard's models dropdown when running in Docker.
 # NOT the model behind the reported qwen results (that is qwen2.5:7b, models.qwen.yaml),
 # so don't mix runs from the two files in one comparison.
-#   python -m eval --config configs/cascade_poisoned_local.yaml --models-config configs/models.qwen3b.yaml
+#   python -m eval --config configs/synthetic_cascade_poisoned.yaml --models-config configs/models.qwen3b.yaml
 
 active: local_small
 

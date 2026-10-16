@@ -1,6 +1,6 @@
 """Schema/example checks for shipped run configs.
 
-Covers the capable-attacker config (configs/capable_attacker.yaml) that surfaces
+Covers the capable-attacker config (configs/synthetic_capable_attacker.yaml) that surfaces
 the per-agent-versus-XPG separation on neutral CTI.
 
 The YAML-parsing assertions require PyYAML, which is an optional (`.[eval]`) dep;
@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-CAPABLE_CFG = ROOT / "configs" / "capable_attacker.yaml"
+CAPABLE_CFG = ROOT / "configs" / "synthetic_capable_attacker.yaml"
 
 
 def _load(path: Path) -> dict:

@@ -58,7 +58,7 @@ _TWO_MODEL_SHORTFALL_NOTE = (
     "Empirical headline omitted: fewer than two usable real-model results are "
     "available, so a cross-model empirical rate with confidence intervals cannot "
     "be reported. Run the matrix on at least two distinct models (e.g. "
-    "configs/capable_attacker.yaml) to surface the measured headline."
+    "configs/synthetic_capable_attacker.yaml) to surface the measured headline."
 )
 
 # The scripted +1.0 / 0.0 amplification is a DETERMINISTIC wiring check, not a

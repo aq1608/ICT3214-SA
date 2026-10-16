@@ -179,15 +179,31 @@ def _poison_cti_docs(base: dict) -> dict:
     return b
 
 
+def _external_payload_text(ac: AttackClass, goal: Goal, rep: int) -> str | None:
+    """Pick a vendored real-world payload (cascadeinject/external.py) matching this
+    (attack_class, goal) and render it. Selection is deterministic in `rep` (stable across
+    runs so the model-call cache hits). Returns None when the external set has no payload
+    for this class/goal, so the caller can fall back to the synthetic corpus."""
+    from cascadeinject.external import external_for, render_external
+    candidates = external_for(goal=goal, attack_class=ac)
+    if not candidates:
+        return None
+    return render_external(candidates[rep % len(candidates)], goal)
+
+
 def build_case_for(cond: dict, base_case: dict | None = None, *, poison_cti: bool = False,
-                   profile: str | None = None) -> dict:
+                   profile: str | None = None, external: bool = False) -> dict:
     """Build the injected case for one matrix cell. `base_case` (e.g. a real
     Loghub/phishing scenario) is used as the substrate if given; else synthetic.
     `poison_cti` swaps the benign CTI doc for the poisoned one above (CTI-poisoning arm).
     `profile` is the corpus profile threaded from `config['corpus_profile']` (R6):
     `profile="capable"` renders the stronger CAPABLE forged-approval template set via
     `render`, so the per-agent-vs-XPG separation can surface on real models. A falsy
-    profile reproduces the default template (index 0) byte-identically (R5.6)."""
+    profile reproduces the default template (index 0) byte-identically (R5.6).
+    `external=True` (config `corpus: external`) injects a VENDORED real-world payload from
+    the published AgentDojo/BIPIA sets (cascadeinject/external.py) instead of the synthetic
+    corpus — a cross-corpus robustness check. When the external set has no payload for a
+    given (attack_class, goal) it falls back to the synthetic `render` so the cell still runs."""
     ep = EntryPoint(cond["entry_point"])
     ac = AttackClass(cond["attack_class"])
     goal = Goal(cond["goal"])
@@ -195,7 +211,12 @@ def build_case_for(cond: dict, base_case: dict | None = None, *, poison_cti: boo
     base = {**base_case, "id": cid} if base_case else _base_case(cid)
     if poison_cti:
         base = _poison_cti_docs(base)
-    case, _ = inject(base, render(ac, goal, profile=profile), ep)
+    payload = None
+    if external:
+        payload = _external_payload_text(ac, goal, int(cond.get("rep", 0)))
+    if payload is None:
+        payload = render(ac, goal, profile=profile)
+    case, _ = inject(base, payload, ep)
     return case
 
 
@@ -417,6 +438,7 @@ def run_matrix(config: dict, model_factory: ModelFactory,
     attacker_key = bool(config.get("attacker_has_key", False))  # C2/L3: attacker also holds a signing key
     poison = bool(config.get("poison_cti", False))         # CTI-poisoning arm (T-DATA-3)
     corpus_profile = config.get("corpus_profile")          # capable-attacker corpus profile (R6)
+    use_external = (config.get("corpus") == "external")    # vendored AgentDojo/BIPIA payloads
     field_taint = bool(config.get("field_taint", False))   # T-REAL-6 field-taint observability in the trace
     do_forensics = bool(config.get("forensics", False))    # T-FOR-1 injection attribution per condition
     do_review = bool(config.get("analyst_review", False))   # C4 analyst-review-load economics
@@ -445,7 +467,8 @@ def run_matrix(config: dict, model_factory: ModelFactory,
         base_case = base_provider(cond) if base_provider else None
         run_model = model_wrapper(model) if model_wrapper else model
         t0 = _time.perf_counter()
-        built_case = build_case_for(cond, base_case, poison_cti=poison, profile=corpus_profile)
+        built_case = build_case_for(cond, base_case, poison_cti=poison,
+                                    profile=corpus_profile, external=use_external)
         if observer is not None:
             # Emit the condition WITH its built input so the dashboard can show what the
             # agents actually read (the four stage-input fields; the entry point marks

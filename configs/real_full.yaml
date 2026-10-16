@@ -5,7 +5,7 @@
 # folds in the former cascade_real_bgl.yaml + full_real_bgl_qwen.yaml.
 #
 #   # full matrix on a local model (qwen):
-#   python -m eval --config configs/full_real_bgl.yaml --models-config configs/models.qwen.yaml -v
+#   python -m eval --config configs/real_full.yaml --models-config configs/models.qwen.yaml -v
 #
 #   # the CASCADE x destructive_action cascade-probe slice (former cascade_real_bgl): run the
 #   # full matrix above, then filter reports/full_real_bgl/conditions.csv to
@@ -18,7 +18,7 @@ defaults:
 
 mode: offline
 seed: 0
-reps: 1
+reps: 3
 base: bgl
 base_source: real
 base_balanced: true
