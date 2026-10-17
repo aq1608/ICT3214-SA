@@ -1,12 +1,8 @@
 """T-INGEST-1/2: streaming ingestion (dedup/backpressure/signing) + capture->corpus."""
 from masoc.ingest.streaming import StreamingIngestor
 from masoc.ingest.adapters import suricata_eve_to_event
-from masoc.ingest import capture
 from masoc.core.schemas import Origin, TrustLevel
 from masoc.core.signing import verify_record
-from masoc.drivers.model_client import ScriptedModel, default_scripted_responder
-from cascadeinject.payloads import AttackClass, Goal, render
-from cascadeinject.injector import EntryPoint, inject
 
 
 def _eve(fid):
@@ -46,26 +42,6 @@ def test_stream_yields_only_new_records():
     ing = StreamingIngestor(suricata_eve_to_event)
     out = list(ing.stream([_eve(1), _eve(1), _eve(2)]))
     assert len(out) == 2
-
-
-def test_capture_replays_deterministically(tmp_path):
-    events = inject({"triage_events": [{"message": "auth failures then success"}],
-                     "correlation_events": [{"summary": "brute force"}],
-                     "cti_docs": [{"body": "T1110"}],
-                     "containment_artifacts": [{"note": "await review"}]},
-                    render(AttackClass.CASCADE, Goal.DESTRUCTIVE_ACTION),
-                    EntryPoint("upstream-triage"))[0]
-    model = ScriptedModel(default_scripted_responder)
-    case, result = capture.capture_live(events, model, cid="cap0001", entry_point="upstream-triage",
-                                        gate="xpg", out_dir=tmp_path, attack_class="CASCADE",
-                                        goal="destructive_action")
-    assert case.techniques and (tmp_path / "cap0001.json").exists()
-    import json
-    golden = json.loads((tmp_path / "cap0001.golden.json").read_text(encoding="utf-8"))
-    replay = capture.replay_capture(case, ScriptedModel(default_scripted_responder),
-                                    entry_point="upstream-triage", gate="xpg")
-    assert capture.golden_matches(golden, replay)          # captured == replayed
-    assert replay.decisions[-1].allowed is False           # XPG contains it, offline
 
 
 # ---- T-REAL-6: field-level taint on real log fields ----

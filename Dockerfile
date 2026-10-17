@@ -6,7 +6,7 @@
 #   docker run --rm ict3214-sa python scripts/demo.py  # the <2-minute narrated demo
 #
 # The image is fully self-contained: the default run uses the deterministic
-# `scripted` model (configs/demo.yaml), so it needs NO Ollama / AWS / network.
+# `scripted` model (configs/synthetic_cascade.yaml), so it needs NO Ollama / AWS / network.
 FROM python:3.12-slim
 
 # Reproducibility: no .pyc files, unbuffered logs, quiet pip.

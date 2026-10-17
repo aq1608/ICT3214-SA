@@ -3,7 +3,7 @@
 import json
 
 from masoc.soc import ApprovalQueue, ActuationMode, OperationalSOC
-from masoc.serve import render_from_store
+import masoc.serve as _serve
 from masoc.drivers.model_client import ScriptedModel, default_scripted_responder
 from cascadeinject import emitter
 from cascadeinject.payloads import AttackClass, Goal, render
@@ -38,12 +38,20 @@ def test_ingestion_store_is_visible_to_the_dashboard(tmp_path):
                   EntryPoint("upstream-triage"))[0]
     item, _ = soc.handle(case, entry_point="upstream-triage")
     assert item is not None and store.exists()
-    html = render_from_store(str(store))               # what `python -m masoc.serve --store` serves
+    _serve._STORE_PATH = str(store)                    # what `python -m masoc.serve --store` serves
+    try:
+        html = _serve.render_dashboard()
+    finally:
+        _serve._STORE_PATH = None
     assert item.id in html and "isolate_host" in html and "analyst dashboard" in html
 
 
-def test_render_from_store_handles_missing_file(tmp_path):
-    html = render_from_store(str(tmp_path / "nope.json"))   # empty queue, no crash
+def test_missing_store_renders_empty(tmp_path):
+    _serve._STORE_PATH = str(tmp_path / "nope.json")   # empty queue, no crash
+    try:
+        html = _serve.render_dashboard()
+    finally:
+        _serve._STORE_PATH = None
     assert "analyst dashboard" in html and "no incidents" in html
 
 

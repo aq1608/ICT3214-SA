@@ -15,7 +15,7 @@ import json
 import os
 
 from masoc.ingest.streaming import StreamingIngestor
-from masoc.ingest.adapters import suricata_eve_to_event, elastic_hit_to_event
+from masoc.ingest.adapters import suricata_eve_to_event
 
 _FIXTURE = [
     {"flow_id": 1, "event_type": "alert", "src_ip": "45.83.192.10", "dest_ip": "10.0.0.5",

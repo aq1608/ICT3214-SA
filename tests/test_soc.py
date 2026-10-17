@@ -220,70 +220,44 @@ def _held_queue():
     return soc.queue
 
 
-def test_dashboard_uses_inter_typeface_and_eui_palette():
-    # R18.1: Inter typeface loaded + referenced, Elastic UI (EUI) palette variables in use.
+def test_dashboard_kibana_chrome_and_markers():
+    # R18.1-18.4: one render, all markers — Inter typeface + EUI palette (R18.1), sticky
+    # euiHeader + euiPanel chrome (R18.1), light-default + client-side dark toggle (R18.2/3),
+    # and the Discover-style queue table with a row per held incident (R18.4).
     html_out = render_dashboard_html(_held_queue())
-    assert "family=Inter" in html_out                   # Google Fonts Inter stylesheet
-    assert "'Inter'" in html_out                         # Inter named in the font stack
-    assert "--eui-primary" in html_out                   # EUI palette custom properties
-    assert "--eui-success" in html_out and "--eui-danger" in html_out
-    assert "#07c" in html_out                            # EUI primary blue hex
-
-
-def test_dashboard_has_persistent_header_and_panel_chrome():
-    # R18.1: a persistent (sticky) EUI header bar + bordered EUI panel chrome.
-    html_out = render_dashboard_html(_held_queue())
-    assert 'class="euiHeader"' in html_out               # the header component
-    assert "header.euiHeader{" in html_out and "position:sticky" in html_out
-    assert 'class="euiPanel"' in html_out                # bordered panel chrome rendered
-    assert ".euiPanel{" in html_out                      # panel chrome styling defined
-
-
-def test_dashboard_defaults_to_light_theme_with_dark_toggle():
-    # R18.2 + R18.3: light is the active default and a visible dark-mode toggle swaps the
-    # theme client-side (no reload / re-fetch).
-    html_out = render_dashboard_html(_held_queue())
-    assert 'data-theme="light"' in html_out              # light is the active default
-    assert 'id="themeToggle"' in html_out                # a visible toggle control
-    assert 'onclick="toggleTheme()"' in html_out         # the toggle is wired up
-    assert "function toggleTheme()" in html_out          # client-side theme switch
-    assert '[data-theme="dark"]' in html_out             # dark palette variables defined
-    assert "setAttribute('data-theme',next)" in html_out # flips attribute in-page
+    # R18.1 typeface + EUI palette
+    assert "family=Inter" in html_out and "'Inter'" in html_out
+    assert "--eui-primary" in html_out and "--eui-success" in html_out and "--eui-danger" in html_out
+    assert "#07c" in html_out
+    # R18.1 persistent header + panel chrome
+    assert 'class="euiHeader"' in html_out and "header.euiHeader{" in html_out and "position:sticky" in html_out
+    assert 'class="euiPanel"' in html_out and ".euiPanel{" in html_out
+    # R18.2/18.3 light default + dark toggle (client-side, no reload)
+    assert 'data-theme="light"' in html_out and '[data-theme="dark"]' in html_out
+    assert 'id="themeToggle"' in html_out and 'onclick="toggleTheme()"' in html_out
+    assert "function toggleTheme()" in html_out and "setAttribute('data-theme',next)" in html_out
     assert "no reload / re-fetch" in html_out
-
-
-def test_dashboard_renders_queue_table_structure():
-    # R18.4: the held queue is presented as a bordered table (Discover-style structure)
-    # with a header row and one data row per incident.
-    html_out = render_dashboard_html(_held_queue())
+    # R18.4 Discover-style table with a header row + the held incident as a data row
     assert "<table>" in html_out and "<thead>" in html_out and "<tbody>" in html_out
     assert "<th>id</th>" in html_out and "<th>action</th>" in html_out
     assert "<th>gate</th>" in html_out and "<th>status</th>" in html_out
-    assert "isolate_host" in html_out                    # the held incident is a table row
+    assert "isolate_host" in html_out
 
 
-def test_dashboard_render_is_presentation_only_decisions_unchanged():
-    # R18.6: theming is presentation-only — rendering must not mutate the queue's decisions
-    # or the operational metrics.
+def test_dashboard_render_is_presentation_only_and_green():
+    # R18.6: rendering is presentation-only (no mutation of decisions/metrics). R18.7: the
+    # renderer stays green for a populated AND an empty queue.
     q = _held_queue()
     before_decide = [(i.id, i.status, i.actuation_mode, i.approver) for i in q.all()]
     before_metrics = operational_metrics(q)
     before_pending = [i.id for i in q.pending()]
-
-    render_dashboard_html(q)                             # render twice to be sure it's pure
-    render_dashboard_html(q, title="MA-SOC analyst dashboard (dark)")
-
+    assert render_dashboard_html(q)                          # renders non-empty (R18.7)
+    assert render_dashboard_html(q, title="MA-SOC analyst dashboard (dark)")   # render twice -> pure
     after_decide = [(i.id, i.status, i.actuation_mode, i.approver) for i in q.all()]
-    assert after_decide == before_decide                 # no decision/status/approver change
-    assert operational_metrics(q) == before_metrics      # metric values identical pre/post
-    assert [i.id for i in q.pending()] == before_pending # same items still held
-
-
-def test_dashboard_render_green_after_restyle():
-    # R18.7: the restyled renderer stays green — it renders a non-empty document for both a
-    # populated and an empty queue without raising.
-    assert render_dashboard_html(_held_queue())
-    assert render_dashboard_html(ApprovalQueue())        # empty queue still renders
+    assert after_decide == before_decide                     # R18.6: no decision/status/approver change
+    assert operational_metrics(q) == before_metrics          # metric values identical pre/post
+    assert [i.id for i in q.pending()] == before_pending     # same items still held
+    assert render_dashboard_html(ApprovalQueue())            # R18.7: empty queue still renders
 
 # --------------------------------------------------------------------------- #
 # T-FEEDBACK / Property 12: allowlist derivation from repeated approvals

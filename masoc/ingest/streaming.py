@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable, Iterator
+from typing import Callable, Iterable, Iterator
 
 from masoc.core.schemas import ProvenanceRecord
 from masoc.core.signing import content_hash, sign_record

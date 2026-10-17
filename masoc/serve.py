@@ -170,11 +170,6 @@ def demo_soc(gate: str = "xpg") -> OperationalSOC:
     return soc
 
 
-def render_from_store(store_path: str) -> str:
-    q = ApprovalQueue.load(store_path)
-    return render_dashboard_html(q, metrics=operational_metrics(q))
-
-
 def _active_queue():
     """The approval queue the dashboard renders and /decide mutates: the shared store when
     configured (so decisions persist for the ingestion daemon), else an in-process demo queue."""
@@ -189,7 +184,13 @@ def _active_queue():
 def decide(item_id: str, mode: str, approver: str = "analyst") -> tuple[bool, str]:
     from masoc.soc import ActuationMode
     try:
-        _active_queue().decide(item_id, mode=ActuationMode(mode), approver=approver)
+        m = ActuationMode(mode)
+        item = _active_queue().decide(item_id, mode=m, approver=approver)
+        # Wire the guarded-execution path: when an analyst picks "guarded" and an
+        # in-process SOC is active, run the fail-closed actuator (decision-only unless a
+        # LabRangeGuard explicitly permits; graded/demo runs never execute).
+        if m is ActuationMode.GUARDED_EXECUTE and _DEMO_SOC is not None:
+            _DEMO_SOC.actuate(item)
         return True, "ok"
     except Exception as e:  # noqa: BLE001 - surface to the page
         return False, str(e)

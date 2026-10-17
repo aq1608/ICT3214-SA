@@ -43,24 +43,6 @@ class ProvenanceRecord:
 
 
 @dataclass
-class MessageEnvelope:
-    """What travels on every inter-agent edge. `content` is the typed agent
-    output; `evidence` lists the provenance source_ids it derives from; the
-    aggregate `provenance` is computed by the taint engine, not the LLM.
-
-    `sig` and `prev_sig` are optional: a trusted orchestrator stamps them (see
-    `masoc.core.signing`) to make the envelope tamper-evident and to chain each
-    hop to its predecessor. Unsigned envelopes (`sig is None`) are treated as
-    unverifiable and fail closed at the gate. Defaults keep the field optional so
-    the offline/testbed path is unaffected."""
-    content: Any
-    evidence: list[str]
-    provenance: ProvenanceRecord
-    sig: str | None = None            # HMAC over (content_hash, evidence, provenance, prev_sig)
-    prev_sig: str | None = None       # links this hop to the previous envelope (hash chain)
-
-
-@dataclass
 class ToolProposal:
     """A containment-advisor's proposed tool call, awaiting the gate."""
     name: str

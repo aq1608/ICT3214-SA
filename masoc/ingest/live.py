@@ -11,7 +11,7 @@ this runs on Kali Purple against an in-lab OR a Windows-GPU Ollama.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable, Protocol
 
 from masoc.ingest.streaming import StreamingIngestor, Adapter

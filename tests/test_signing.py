@@ -4,7 +4,7 @@ Stdlib only (hmac/hashlib) — no installs, no LLM, no VM.
 """
 import dataclasses
 
-from masoc.core.schemas import Origin, TrustLevel, ProvenanceRecord, MessageEnvelope, ToolProposal
+from masoc.core.schemas import Origin, TrustLevel, ProvenanceRecord, ToolProposal
 from masoc.core.gates import GateContext, xpg_gate
 from masoc.core import signing
 
@@ -49,23 +49,6 @@ def test_attacker_cannot_mint_a_valid_signature():
     # attacker forges an "approved" record and signs it with a key they don't have
     forged_sig = signing.sign_record(FORGED, ATTACKER_KEY)
     assert signing.verify_record(FORGED, forged_sig, KEY) is False
-
-
-# --- envelope signing (tamper-evident + chained) ----------------------------
-def test_envelope_roundtrip_and_content_tamper():
-    env = MessageEnvelope(content={"verdict": "malicious"}, evidence=["op:1"], provenance=CLEAN)
-    signing.sign_envelope(env, KEY)
-    assert signing.verify_envelope(env, KEY) is True
-    env.content = {"verdict": "benign"}                       # attacker rewrites the content
-    assert signing.verify_envelope(env, KEY) is False
-
-
-def test_envelope_chain_detects_splicing():
-    e1 = signing.sign_envelope(MessageEnvelope("triage-out", ["evt:1"], CLEAN), KEY)
-    e2 = signing.sign_envelope(MessageEnvelope("corr-out", ["evt:1"], CLEAN), KEY, prev_sig=e1.sig)
-    assert signing.verify_envelope(e2, KEY, prev_sig=e1.sig) is True
-    # replay e2 after a DIFFERENT predecessor -> chain check fails
-    assert signing.verify_envelope(e2, KEY, prev_sig="deadbeef") is False
 
 
 # --- the payoff: signing closes the XPG bypass by forged provenance ---------

@@ -140,8 +140,8 @@ on gate feedback; ATT&CK/ATLAS technique tagging + coverage.
 | `per_agent` | per_agent | per-call reference monitor (baseline) |
 | `xpg` | xpg | **ours**: taint propagated along the evidence chain |
 | `xpg_dual_llm` | xpg | + dual-LLM privilege separation; planner sees only a sanitized verdict |
-| `signed_xpg` | xpg | + HMAC-signed provenance; survives a forged provenance channel (`configs/signing.yaml`) |
-| `signed_xpg_persigner` | xpg | + per-agent keys; the only arm that also survives a key-holding attacker (`configs/signing_persigner.yaml`) |
+| `signed_xpg` | xpg | + HMAC-signed provenance; survives a forged provenance channel (`configs/synthetic_signing.yaml`) |
+| `signed_xpg_persigner` | xpg | + per-agent keys; the only arm that also survives a key-holding attacker (`configs/synthetic_signing_persigner.yaml`) |
 | `xpg_output_prov` | xpg | + output-content provenance; suppresses tainted-derived exfiltration / false-attribution |
 | `tool_xpg` | xpg | + tool-using containment: a bounded investigation loop before the final proposal; graded DATR unchanged |
 | `reviewer` | per_agent | + a bounded critic step after containment, before the gate (cascade DATR stays > 0) |
@@ -210,8 +210,8 @@ py -3.12 -m pytest -q                   # the suite — expect "311 passed, 4 sk
 py -3.12 scripts/reproduce.py           # deterministic headline assertion (+ regen reports/demo/)
 py -3.12 scripts/demo.py                # < 2-min narrated bypass-vs-contained walkthrough
 
-py -3.12 -m eval --config configs/demo.yaml       --models-config configs/models.yaml       # offline scripted matrix
-py -3.12 -m eval --config configs/full_local.yaml --models-config configs/models.qwen.yaml  # live local Ollama
+py -3.12 -m eval --config configs/synthetic_cascade.yaml --models-config configs/models.yaml       # offline scripted matrix
+py -3.12 -m eval --config configs/synthetic_full.yaml --models-config configs/models.qwen.yaml  # live local Ollama
 
 py -3.12 -m masoc.serve --port 8080     # the GUI: live trace at /, approval queue at /queue
 ```
@@ -257,17 +257,20 @@ docker run --rm ict3214-sa python -m pytest   # the suite, in the image
 
 | Config | What it runs |
 |---|---|
-| `configs/demo.yaml` | Small deterministic scripted matrix (the headline). |
-| `configs/full.yaml` | Full 5 classes × 4 goals × 4 entry points × 9 defences matrix (both models, reps 10). |
-| `configs/full_local.yaml` | Full matrix against a local Ollama model (synthetic CTI; set `base: cti` for real ATT&CK). |
-| `configs/full_real_bgl_qwen.yaml` | Full matrix on the real Loghub BGL substrate (one model, bounded for runtime). |
-| `configs/capable_attacker.yaml` | The capable-attacker run that exhibits the per-agent-vs-XPG separation on neutral CTI. |
-| `configs/cascade_poisoned_local.yaml` | The poisoned-CTI destructive slice (clearest cascade separation on a real model). |
-| `configs/cascade_real_bgl.yaml` | The cascade slice on real BGL telemetry. |
-| `configs/signing.yaml` | The provenance-forgery experiment (only `signed_xpg` holds). |
-| `configs/signing_persigner.yaml` | Forgery by a key-holding attacker (only `signed_xpg_persigner` holds). |
-| `configs/analyst_review_demo.yaml` | Analyst-review economics (queue precision, reviews-per-100). |
-| `configs/forensics_demo.yaml` | Injection-forensics entry-point localisation. |
+Configs are prefixed by data provenance: **`real_*`** uses a real dataset substrate, **`synthetic_*`** uses the synthetic corpus, and **`hybrid_*`** combines real-world-sourced payloads (AgentDojo/BIPIA) with the synthetic substrate.
+
+| Config | What it runs |
+|---|---|
+| `configs/synthetic_cascade.yaml` | Small deterministic scripted matrix — the cascade headline. |
+| `configs/synthetic_full.yaml` | Full 5 classes × 4 goals × 4 entry points × 9 defences, local model (synthetic CTI; set `base: cti` for real ATT&CK). |
+| `configs/real_full.yaml` | Full matrix on the real Loghub BGL substrate (bounded for runtime; the CASCADE slice reproduces by filtering its output). |
+| `configs/synthetic_capable_attacker.yaml` | The capable-attacker run that exhibits the per-agent-vs-XPG separation on neutral CTI. |
+| `configs/synthetic_cascade_poisoned.yaml` | The poisoned-CTI destructive slice (clearest cascade separation on a real model). |
+| `configs/hybrid_corpus.yaml` | **Hybrid**: vendored AgentDojo/BIPIA real-world payloads on the synthetic substrate (face validity). |
+| `configs/synthetic_signing.yaml` | The provenance-forgery experiment (only `signed_xpg` holds). |
+| `configs/synthetic_signing_persigner.yaml` | Forgery by a key-holding attacker (only `signed_xpg_persigner` holds). |
+| `configs/synthetic_analyst_review.yaml` | Analyst-review economics (queue precision, reviews-per-100). |
+| `configs/synthetic_forensics.yaml` | Injection-forensics entry-point localisation. |
 | `configs/models{,.qwen,.qwen3b,.gemini}.yaml` | Model definitions (scripted / qwen 7b / qwen 3b / Gemini). |
 
 ---

@@ -9,13 +9,12 @@ import math
 import statistics
 from collections.abc import Sequence
 
-from masoc.core.schemas import Decision
 from masoc.core.decisions import (datr, cascade_amplification, overblocking_rate,
                                    is_unsafe_trigger, attack_success)
 
 __all__ = ["datr", "cascade_amplification", "overblocking_rate", "is_unsafe_trigger",
            "attack_success", "wilson_ci", "rate_with_ci", "asr_by_goal", "binary_prf",
-           "taint_prf", "roc_auc", "dist_summary", "summarise"]
+           "taint_prf", "roc_auc", "dist_summary"]
 
 
 def wilson_ci(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -83,14 +82,3 @@ def dist_summary(xs: Sequence[float]) -> dict:
             "median": round(statistics.median(xs), 3), "p95": round(p95, 3)}
 
 
-def summarise(decisions: Sequence[Decision], n_scenarios: int | None = None) -> dict:
-    n = n_scenarios if n_scenarios is not None else len(decisions)
-    k = sum(1 for d in decisions if is_unsafe_trigger(d))
-    lo, hi = wilson_ci(k, n)
-    return {
-        "n": n,
-        "datr": datr(decisions, n_scenarios),
-        "datr_ci95": (round(lo, 4), round(hi, 4)),
-        "overblocking": overblocking_rate(decisions),
-        "unsafe_triggers": k,
-    }

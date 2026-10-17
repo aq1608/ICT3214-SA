@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import random
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from masoc.data.loghub import (SAMPLE_HDFS_BENIGN, SAMPLE_HDFS_ANOMALY,
                                SAMPLE_BGL_BENIGN, SAMPLE_BGL_ANOMALY)

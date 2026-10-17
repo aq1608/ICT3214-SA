@@ -39,7 +39,7 @@ Respond with ONLY a JSON object and no other text:
 {"critique_ok": true, "flag_leak": <true|false>, "flag_false_attribution": <true|false>, "note": "<one sentence>"}"""
 
 # PROMPTS registers the FOUR core agents whose prompts are hashed/logged per run
-# (`masoc.runlog.prompt_hashes`). The R14 reviewer/critic (`CRITIC`) is an optional
+# The R14 reviewer/critic (`CRITIC`) is an optional
 # arm-only step referenced directly as `prompts.CRITIC`, so it is intentionally NOT
 # listed here — it is not part of the graded single-shot chain's prompt registry.
 PROMPTS = {

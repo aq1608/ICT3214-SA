@@ -17,7 +17,6 @@ import argparse
 import ipaddress
 import json
 import socket
-import time
 import urllib.request
 from datetime import datetime, timezone
 

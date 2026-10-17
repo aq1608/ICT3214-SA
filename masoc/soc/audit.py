@@ -17,7 +17,7 @@ from statistics import mean, median
 from typing import Any
 
 from masoc.core.signing import _canonical
-from .queue import ApprovalQueue, ItemStatus
+from .queue import ApprovalQueue
 
 GENESIS = "0" * 64
 

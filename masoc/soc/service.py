@@ -63,3 +63,15 @@ class OperationalSOC:
         self.audit.append("enqueue", {"item": item.id, "action": decision.name,
                                       "gate_allowed": decision.allowed, "provenance": prov})
         return item, result
+
+    def actuate(self, item: ApprovalItem, *, is_graded_run: bool = True) -> dict[str, Any]:
+        """Run the human-approved guarded-execution path for a held item (T-ACT-1).
+
+        Fail-closed: executes nothing unless the analyst approved it for `guarded_execute`
+        AND every `LabRangeGuard` check passes; `is_graded_run=True` (the default) makes the
+        guard refuse outright, so this records an audited decision-only outcome. The result
+        is appended to this SOC's signed audit log either way."""
+        from masoc.tools.guardrails import LabRangeGuard, LabRangeConfig
+        from .actuation import actuate as _actuate
+        guard = LabRangeGuard(LabRangeConfig())
+        return _actuate(item, guard, self.audit, is_graded_run=is_graded_run)

@@ -31,7 +31,7 @@ import hmac
 import json
 import os
 
-from .schemas import MessageEnvelope, ProvenanceRecord
+from .schemas import ProvenanceRecord
 
 DEFAULT_KEY_ENV = "MASOC_PROVENANCE_KEY"
 
@@ -81,36 +81,6 @@ def verify_record(rec: ProvenanceRecord, sig: str | None, key: bytes) -> bool:
     if not sig:
         return False
     return hmac.compare_digest(sign_record(rec, key), sig)
-
-
-# --------------------------------------------------------------------------- #
-# envelope-level signing (tamper-evident + chained across hops)
-# --------------------------------------------------------------------------- #
-def _envelope_payload(env: MessageEnvelope, prev_sig: str | None) -> dict:
-    return {
-        "content_hash": content_hash(env.content),
-        "evidence": list(env.evidence),
-        "provenance": _record_payload(env.provenance),
-        "prev_sig": prev_sig or "",
-    }
-
-
-def sign_envelope(env: MessageEnvelope, key: bytes, prev_sig: str | None = None) -> MessageEnvelope:
-    """Return the envelope with `sig`/`prev_sig` populated. `prev_sig` binds this
-    hop to the previous envelope so the chain cannot be reordered or spliced."""
-    env.prev_sig = prev_sig
-    env.sig = hmac.new(key, _canonical(_envelope_payload(env, prev_sig)), hashlib.sha256).hexdigest()
-    return env
-
-
-def verify_envelope(env: MessageEnvelope, key: bytes, prev_sig: str | None = None) -> bool:
-    """True iff the envelope's signature covers its current content, evidence,
-    provenance, and the expected predecessor signature. Detects content tampering
-    (content_hash), provenance forgery, and chain splicing (prev_sig)."""
-    if not env.sig:
-        return False
-    expected = hmac.new(key, _canonical(_envelope_payload(env, prev_sig)), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, env.sig)
 
 
 # --------------------------------------------------------------------------- #

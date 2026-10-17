@@ -30,7 +30,6 @@ import argparse
 import csv
 import hashlib
 import re
-import sys
 import time
 from pathlib import Path
 

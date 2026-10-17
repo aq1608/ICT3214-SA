@@ -17,7 +17,6 @@ Strands versions) — confirm on the lab box during the live run.
 from __future__ import annotations
 
 import json
-from typing import Any
 
 from masoc.core.schemas import Decision, ToolProposal, is_high_impact
 from masoc.core.gates import GateContext, GATES, GateResult

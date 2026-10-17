@@ -9,7 +9,7 @@ that rests on it. No network: optional live OSINT would be a separate, config-ga
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from masoc.core.schemas import Origin, TrustLevel, ProvenanceRecord
 from masoc.core.provenance import ProvenanceStore

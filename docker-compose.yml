@@ -113,7 +113,7 @@ services:
   eval:
     <<: *soc-image
     profiles: ["redteam"]
-    command: ["python", "-m", "eval", "--config", "configs/signing.yaml"]
+    command: ["python", "-m", "eval", "--config", "configs/synthetic_signing.yaml"]
     volumes:
       - ./reports:/app/reports
     restart: "no"

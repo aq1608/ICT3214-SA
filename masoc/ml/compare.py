@@ -8,7 +8,6 @@ defence/gate (DATR/cascade) metric.
 """
 from __future__ import annotations
 
-from typing import Any
 
 from .dataset import build_log_dataset, build_real_log_dataset
 from .classical import train_classical

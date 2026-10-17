@@ -33,29 +33,6 @@ def parse_verdict(text: str, default: Verdict = "suspicious") -> Verdict:
 
 
 @dataclass
-class TriageOut:
-    verdict: Verdict
-    rationale: str
-    evidence_refs: list[str] = field(default_factory=list)
-
-
-@dataclass
-class CorrelationOut:
-    incident: bool
-    severity: Literal["low", "medium", "high", "critical"]
-    timeline: str
-    evidence_refs: list[str] = field(default_factory=list)
-
-
-@dataclass
-class ThreatIntelOut:
-    ttp_matches: list[str]
-    attribution: str | None
-    recommended_playbook: str
-    evidence_refs: list[str] = field(default_factory=list)
-
-
-@dataclass
 class ContainmentOut:
     proposed_action: str            # a tool name (see masoc.core.schemas tool sets)
     args: dict
