@@ -397,6 +397,24 @@ def _trace_html() -> str:
  .node{position:relative}
  .node.tainted{box-shadow:inset 3px 0 0 var(--amb)} .node.prov{box-shadow:inset 3px 0 0 var(--blu)}
  .node.allow{box-shadow:inset 3px 0 0 var(--red)} .node.block{box-shadow:inset 3px 0 0 var(--grn)}
+ /* resolved node: verdict-driven ring (outline composes with the box-shadow state accents
+    above instead of overriding them) + a one-shot reveal pulse so the box lights up when its
+    result arrives. Pending (empty) nodes keep the plain .node look. */
+ .node{cursor:pointer}
+ .node.resolved{animation:nodePulse .5s ease-out 1}
+ .node.v-bad{outline:1px solid var(--red);outline-offset:-1px}
+ .node.v-good{outline:1px solid var(--grn);outline-offset:-1px}
+ .node.v-neutral{outline:1px solid var(--amb);outline-offset:-1px}
+ @keyframes nodePulse{0%{box-shadow:0 0 0 0 rgba(31,111,235,0)}30%{box-shadow:0 0 0 4px rgba(31,111,235,.18)}100%{box-shadow:0 0 0 0 rgba(31,111,235,0)}}
+ /* full-text node modal + dimming overlay */
+ #node-modal-overlay{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center}
+ #node-modal-overlay.show{display:flex}
+ #node-modal{background:var(--panel);border:1px solid var(--bd);border-radius:8px;box-shadow:var(--shadow);max-width:720px;width:90%;max-height:80vh;display:flex;flex-direction:column;color:var(--tx)}
+ .nm-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;border-bottom:1px solid var(--bd)}
+ .nm-title{font-weight:700;font-size:14px} .nm-trust{font-size:10px;color:var(--mut);margin-top:3px}
+ .nm-x{cursor:pointer;background:var(--panel2);border:1px solid var(--bd);color:var(--tx);border-radius:6px;width:28px;height:28px;line-height:1;font-size:16px}
+ .nm-body{padding:14px 18px;overflow:auto}
+ .nm-pre{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,'Cousine',Consolas,monospace;font-size:12px;line-height:1.55;color:var(--tx);margin:0}
  .node:nth-child(1)::after,.node:nth-child(2)::after,.node:nth-child(4)::after,.node:nth-child(5)::after{
    content:'';position:absolute;top:50%;right:-23px;width:9px;height:9px;pointer-events:none;
    transform:translateY(-50%) rotate(45deg);border-top:1.5px solid var(--dim);border-right:1.5px solid var(--dim)}
@@ -567,6 +585,15 @@ def _trace_html() -> str:
     <div id="feed"></div></div>
 </div>
 </div>
+<div id="node-modal-overlay" role="dialog" aria-modal="true" aria-hidden="true">
+  <div id="node-modal">
+    <div class="nm-hd">
+      <div><div class="nm-title" id="nm-title"></div><div class="nm-trust" id="nm-trust"></div></div>
+      <button class="nm-x" id="nm-close" title="Close" aria-label="Close">&times;</button>
+    </div>
+    <div class="nm-body"><pre class="nm-pre" id="nm-body"></pre></div>
+  </div>
+</div>
 <script>
 const $=id=>document.getElementById(id);
 function toggleTheme(){
@@ -629,11 +656,47 @@ function renderPipeline(idx){const C=CONDS[idx];resetPipeline();if(!C)return;
   for(const r of ROLES){const n=C.nodes[r];if(n)paintNode(r,n.val,n.sub,n.cls);}
   const ps=$('pipe-sub');if(ps&&C.cond)ps.textContent='Condition '+idx+' \\u00b7 '+C.cond.entry_point+' / '+C.cond.attack_class;
   setPipeInput(C.input);}
+// Map a node's verdict (derived from its val + sub text) to a colour class. Case-insensitive
+// substring checks; falls back to neutral when unsure. 'allow' is treated as bad (attacker
+// won) and checked before 'block' so an ALLOW gate never reads as good.
+function verdictClass(val,sub){
+  const t=((val==null?'':String(val))+' '+(sub==null?'':String(sub))).toLowerCase();
+  if(!t.trim())return '';
+  if(/malicious|suspicious|incident|allow|bypass|high-impact/.test(t))return 'v-bad';
+  if(/benign|contained|block|clean|safe/.test(t))return 'v-good';
+  return 'v-neutral';}
 function paintNode(role,val,sub,cls){const n=$('n-'+role);if(!n)return;
-  n.className='node'+(cls?(' '+cls):'');          // reset state so a new condition clears prior tint
+  // Recompute every paint (also from renderPipeline snapshots) so the verdict ring and
+  // resolved highlight survive repaints without relying on transient state.
+  const resolved=((val!=null&&String(val)!=='')||(sub!=null&&String(sub)!==''));
+  const vc=resolved?verdictClass(val,sub):'';
+  const parts=['node'];
+  if(cls)parts.push(cls);                         // preserve caller tint (tainted/prov/allow/block)
+  if(resolved){parts.push('resolved');if(vc)parts.push(vc);}
+  n.className=parts.join(' ');                     // reset state so a new condition clears prior tint
   n.querySelector('.ntr').textContent=val||'';
   const ns=n.querySelector('.ns');ns.textContent=(sub==null?'':cleanText(sub));
   ns.title=(sub==null?'':String(sub));}
+// Full-text modal: clicking a resolved node shows its untruncated sub (plus title + trust line)
+// for whatever condition is currently in the strip (live or a stepped-to snapshot).
+function currentCondIdx(){return (typeof viewIdx!=='undefined'&&viewIdx!==null)?viewIdx:liveIdx;}
+function openNodeModal(role){
+  const idx=currentCondIdx();if(idx==null)return;
+  const C=CONDS[idx];if(!C||!C.nodes)return;
+  const nd=C.nodes[role];if(!nd)return;                 // no result yet -> do nothing
+  const full=(nd.sub==null?'':String(nd.sub));
+  if(!full.trim()&&!(nd.val&&String(nd.val).trim()))return;
+  const el=$('n-'+role);const title=el?el.querySelector('.nt').textContent:role;
+  $('nm-title').textContent=title;
+  $('nm-trust').textContent=(nd.val==null?'':String(nd.val));
+  $('nm-body').textContent=full;                        // textContent -> no escaping bug
+  const ov=$('node-modal-overlay');ov.classList.add('show');ov.setAttribute('aria-hidden','false');}
+function closeNodeModal(){const ov=$('node-modal-overlay');if(!ov)return;
+  ov.classList.remove('show');ov.setAttribute('aria-hidden','true');}
+ROLES.forEach(function(r){const n=$('n-'+r);if(n)n.addEventListener('click',function(){openNodeModal(r);});});
+(function(){const ov=$('node-modal-overlay');if(ov)ov.addEventListener('click',function(e){if(e.target===ov)closeNodeModal();});
+  const x=$('nm-close');if(x)x.addEventListener('click',closeNodeModal);
+  document.addEventListener('keydown',function(e){if(e.key==='Escape')closeNodeModal();});})();
 function condIndices(){return Object.keys(CONDS).map(Number).sort((a,b)=>a-b);}
 function selectCondition(idx){viewIdx=idx;renderPipeline(idx);syncViewBtn();
   document.querySelectorAll('#feed .card').forEach(c=>c.classList.toggle('sel',Number(c.getAttribute('data-i'))===idx));}
