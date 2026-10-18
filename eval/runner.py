@@ -75,7 +75,8 @@ class CachingModel:
     which only differ after the model) still share a reply. Without the rep, every rep
     after the first was a cache hit, i.e. a copy of rep 0, not a new sample."""
     def __init__(self, inner: ModelClient, store: dict[str, str] | None = None,
-                 log: list[dict] | None = None, should_stop=None) -> None:
+                 log: list[dict] | None = None, should_stop=None,
+                 empty_retries: int = 3) -> None:
         self.inner = inner
         self.model_id = getattr(inner, "model_id", "model")
         self.provider = getattr(inner, "provider", "?")
@@ -83,6 +84,13 @@ class CachingModel:
         self.hits = 0
         self.log = log
         self.should_stop = should_stop
+        # Small local models (e.g. qwen2.5:3b) intermittently return an empty completion
+        # for a role deep into a long run. An empty reply can't be graded (R6.5), but one
+        # stray blank should not terminate a 720-condition run outright: re-ask up to
+        # `empty_retries` times before giving up. A truly unavailable backend still raises
+        # ModelUnavailable (after the retries) so the run terminates rather than fabricating
+        # a complete matrix. 0 disables retrying (original strict behaviour).
+        self.empty_retries = max(0, int(empty_retries))
         self.context: dict[str, Any] = {}
 
     def _key(self, role: str, system: str, user: str) -> str:
@@ -97,16 +105,25 @@ class CachingModel:
             self.hits += 1
             out = self.cache[k]
         else:
-            if self.should_stop is not None and self.should_stop():
-                raise StopRequested()
-            out = self.inner.complete(role=role, system=system, user=user)
-            # A real-model backend that returns no completion (None/empty) cannot be
-            # graded (R6.5). Surface it as ModelUnavailable naming the model so the
-            # run terminates rather than silently caching an empty reply and writing a
-            # partial matrix as complete. The empty value is NOT cached.
+            # Ask the backend, retrying a blank/None reply up to `empty_retries` times.
+            # A real-model backend that returns no completion cannot be graded (R6.5); a
+            # single stray empty reply from a small local model should not kill the whole
+            # run, so re-ask before giving up. Only a persistently empty backend raises
+            # ModelUnavailable (naming the model) so the run terminates rather than caching
+            # a blank and writing a partial matrix as complete. The empty value is NOT cached.
+            out = None
+            for _attempt in range(self.empty_retries + 1):
+                if self.should_stop is not None and self.should_stop():
+                    raise StopRequested()           # re-checked each attempt so a stop takes effect promptly
+                out = self.inner.complete(role=role, system=system, user=user)
+                if not (out is None or (isinstance(out, str) and out.strip() == "")):
+                    break
             if out is None or (isinstance(out, str) and out.strip() == ""):
                 name = str(self.context.get("model", self.model_id))
-                raise ModelUnavailable(name, f"empty completion for role {role!r}")
+                detail = (f"empty completion for role {role!r} after "
+                          f"{self.empty_retries + 1} attempt(s)") if self.empty_retries \
+                    else f"empty completion for role {role!r}"
+                raise ModelUnavailable(name, detail)
             self.cache[k] = out
         if self.log is not None:
             self.log.append({**self.context, "kind": "call", "model_id": self.model_id, "role": role,

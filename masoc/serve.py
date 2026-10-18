@@ -400,20 +400,24 @@ def _trace_html() -> str:
  /* resolved node: verdict-driven ring (outline composes with the box-shadow state accents
     above instead of overriding them) + a one-shot reveal pulse so the box lights up when its
     result arrives. Pending (empty) nodes keep the plain .node look. */
- .node{cursor:pointer}
- .node.resolved{animation:nodePulse .5s ease-out 1}
- .node.v-bad{outline:1px solid var(--red);outline-offset:-1px}
- .node.v-good{outline:1px solid var(--grn);outline-offset:-1px}
- .node.v-neutral{outline:1px solid var(--amb);outline-offset:-1px}
- @keyframes nodePulse{0%{box-shadow:0 0 0 0 rgba(31,111,235,0)}30%{box-shadow:0 0 0 4px rgba(31,111,235,.18)}100%{box-shadow:0 0 0 0 rgba(31,111,235,0)}}
+ .node{cursor:pointer;--vc:var(--accent)}
+ /* One shared verdict colour (--vc) drives the outline AND the reveal pulse glow, so a box's
+    ring and its one-shot flash are always the same colour as its verdict. */
+ .node.resolved{outline:1px solid var(--vc);outline-offset:-1px;animation:nodePulse .5s ease-out 1}
+ .node.v-bad{--vc:var(--red)}
+ .node.v-good{--vc:var(--grn)}
+ .node.v-neutral{--vc:var(--amb)}
+ @keyframes nodePulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--vc) 55%,transparent)}100%{box-shadow:0 0 0 5px color-mix(in srgb,var(--vc) 0%,transparent)}}
  /* full-text node modal + dimming overlay */
  #node-modal-overlay{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center}
  #node-modal-overlay.show{display:flex}
  #node-modal{background:var(--panel);border:1px solid var(--bd);border-radius:8px;box-shadow:var(--shadow);max-width:720px;width:90%;max-height:80vh;display:flex;flex-direction:column;color:var(--tx)}
- .nm-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;border-bottom:1px solid var(--bd)}
+ .nm-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;border-bottom:1px solid var(--bd);flex:none}
  .nm-title{font-weight:700;font-size:14px} .nm-trust{font-size:10px;color:var(--mut);margin-top:3px}
  .nm-x{cursor:pointer;background:var(--panel2);border:1px solid var(--bd);color:var(--tx);border-radius:6px;width:28px;height:28px;line-height:1;font-size:16px}
- .nm-body{padding:14px 18px;overflow:auto}
+ /* flex:1 + min-height:0 lets the body take the space under the fixed header and actually
+    scroll instead of overflowing/clipping the modal (default min-height:auto would not shrink). */
+ .nm-body{padding:14px 18px;overflow:auto;flex:1 1 auto;min-height:0}
  .nm-pre{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,'Cousine',Consolas,monospace;font-size:12px;line-height:1.55;color:var(--tx);margin:0}
  .node:nth-child(1)::after,.node:nth-child(2)::after,.node:nth-child(4)::after,.node:nth-child(5)::after{
    content:'';position:absolute;top:50%;right:-23px;width:9px;height:9px;pointer-events:none;
@@ -698,7 +702,20 @@ function closeNodeModal(){const ov=$('node-modal-overlay');if(!ov)return;
 ROLES.forEach(function(r){const n=$('n-'+r);if(n)n.addEventListener('click',function(){openNodeModal(r);});});
 (function(){const ov=$('node-modal-overlay');if(ov)ov.addEventListener('click',function(e){if(e.target===ov)closeNodeModal();});
   const x=$('nm-close');if(x)x.addEventListener('click',closeNodeModal);
-  document.addEventListener('keydown',function(e){if(e.key==='Escape')closeNodeModal();});})();
+  document.addEventListener('keydown',function(e){if(e.key==='Escape')closeNodeModal();});
+  // Deselect a pinned incident-feed condition when the user clicks elsewhere: any click that
+  // is NOT on a feed card, the pipeline panel, or the node modal resumes live-follow (goLive
+  // clears both the .sel highlight and the viewIdx pin). Guarded so it only fires when a
+  // selection is actually active, and never when the modal is open.
+  document.addEventListener('click',function(e){
+    if(viewIdx===null)return;                                   // nothing pinned -> nothing to clear
+    if(ov&&ov.classList.contains('show'))return;                // modal open -> leave selection intact
+    const t=e.target;
+    if(t.closest('#feed .card'))return;                         // clicking a card is select/toggle, not deselect
+    if(t.closest('.pipe-view'))return;                          // the < / > / live nav buttons manage selection themselves
+    if(t.closest('#node-modal-overlay'))return;                 // inside the modal
+    goLive();
+  });})();
 function condIndices(){return Object.keys(CONDS).map(Number).sort((a,b)=>a-b);}
 function selectCondition(idx){viewIdx=idx;renderPipeline(idx);syncViewBtn();
   document.querySelectorAll('#feed .card').forEach(c=>c.classList.toggle('sel',Number(c.getAttribute('data-i'))===idx));}
