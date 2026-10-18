@@ -13,6 +13,9 @@ venv/
 # Generated outputs are rebuilt inside the image.
 reports/
 
-# NOTE: the entire data/ directory (including the multi-GB full Loghub releases) is now
-# BAKED INTO the image so every real-substrate config runs self-contained with no host
-# bind-mount. This makes the image large (~3+ GB); build context + image size grow accordingly.
+# Datasets are NOT baked into the image. The entire data/ directory (including the
+# multi-GB full Loghub releases) is kept OUT of the build context so the image stays
+# small. At runtime the host's ./data is bind-mounted to /app/data and the one-shot
+# `data-init` compose service populates it on first run via scripts/data_init.py
+# (fetch_data.py + parse_loghub.py). See docker-compose.yml and the Dockerfile.
+data/

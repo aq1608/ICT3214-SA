@@ -7,14 +7,21 @@
 
 name: ict3214-sa
 
-# Datasets are BAKED INTO the image (see Dockerfile + .dockerignore), so services read
-# /app/data from the image itself — no host bind-mount. To change the data a container sees,
-# rebuild the image (docker compose build).
+# Datasets are NOT baked into the image. The host's ./data is bind-mounted to /app/data on
+# every SOC service, and the one-shot `data-init` service populates it ON FIRST RUN:
+# scripts/data_init.py checks /app/data for the real datasets and fetches (fetch_data.py) +
+# Drain-parses (parse_loghub.py, incl. the full ~1.5 GB Loghub) only what is missing. Every
+# other service `depends_on` data-init completing, so they never start before the data exists.
+# You will then find the fetched datasets in ./data on the HOST (same bind-mounted directory).
+# To refresh the data, delete the relevant files under ./data (or run data_init with --force)
+# and bring the stack back up.
 
 x-soc-image: &soc-image
   build:
     context: .
   image: ict3214-sa:latest
+  volumes: &soc-data-mount
+    - ./data:/app/data   # host datasets (populated by the data-init service on first run)
   environment: &soc-env
     MASOC_PROVENANCE_KEY: ${MASOC_PROVENANCE_KEY:-change-me-in-env}
     # Model server. `scripts/compose_up.*` sets this to the HOST's Ollama
@@ -30,6 +37,19 @@ x-soc-image: &soc-image
   restart: unless-stopped
 
 services:
+  # --- One-shot data bootstrap: populate ./data (host) before any SOC service starts ---
+  # Checks the bind-mounted /app/data for the real datasets and fetches/parses only what is
+  # missing (fetch_data.py + parse_loghub.py, including the full ~1.5 GB Loghub releases).
+  # Near-instant no-op once ./data is populated. Other services wait for it to complete.
+  data-init:
+    <<: *soc-image
+    entrypoint: ["python", "scripts/data_init.py"]
+    command: []
+    restart: "no"
+    # No network deps: it only needs the internet for the first-run fetch (soc_net is
+    # non-internal). Elastic/Ollama are not required to populate data.
+    networks: [soc_net]
+
   # --- SOC stack: telemetry store ---
   elastic:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
@@ -79,22 +99,31 @@ services:
       <<: *soc-env
       MASOC_ELASTIC_URL: http://elastic:9200
     volumes:
+      - ./data:/app/data   # keep the host data mount (overriding `volumes` replaces the anchor's)
       - queue:/app/state
     depends_on:
       elastic:
         condition: service_healthy
+      data-init:
+        condition: service_completed_successfully
     networks: [soc_net]   # Ollama (host or container) is resolved at runtime via MASOC_OLLAMA_HOST, not a start-time dep
 
   # --- Four-agent pipeline ---
   pipeline:
     <<: *soc-image
     command: ["python", "-m", "masoc.drivers.serve"]
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
     networks: [soc_net]   # resolves Ollama (host or container) at runtime via MASOC_OLLAMA_HOST
 
   # --- Human approval queue ---
   approval:
     <<: *soc-image
     command: ["python", "-m", "masoc.approval.service"]
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
     networks: [soc_net]
 
   # --- Analyst dashboard ---
@@ -104,9 +133,13 @@ services:
     ports:
       - "8080:8080"
     volumes:
+      - ./data:/app/data   # keep the host data mount (overriding `volumes` replaces the anchor's)
       - queue:/app/state
     depends_on:
-      - ingestion
+      ingestion:
+        condition: service_started
+      data-init:
+        condition: service_completed_successfully
     networks: [soc_net, edge]
 
   # --- Continuous red-team ---
@@ -115,7 +148,11 @@ services:
     profiles: ["redteam"]
     command: ["python", "-m", "eval", "--config", "configs/synthetic_signing.yaml"]
     volumes:
+      - ./data:/app/data      # keep the host data mount (overriding `volumes` replaces the anchor's)
       - ./reports:/app/reports
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
     restart: "no"
     networks: [lab_net]
 

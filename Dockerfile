@@ -16,10 +16,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 COPY . /app
-# Datasets are baked into the image (data/ is no longer .dockerignored) so real-substrate
-# configs run self-contained with no host bind-mount. `COPY . /app` already brings them in;
-# this explicit line documents the intent (and keeps data if the broad COPY is ever narrowed).
-COPY data/ /app/data/
+# Datasets are NOT baked into the image anymore (data/ is .dockerignored). At runtime the
+# host's ./data is bind-mounted to /app/data and the one-shot `data-init` compose service
+# runs `scripts/data_init.py`, which checks the mount for the real datasets and fetches
+# (fetch_data.py) + Drain-parses (parse_loghub.py) only what is missing. This keeps the
+# image small and lets you find the fetched datasets in ./data on the host.
+# The `masoc/data/` SAMPLE_* constants still make the offline/scripted default run self-
+# contained with no download.
 
 # masoc.core has ZERO third-party deps. We install:
 #   eval,dev  -> the matrix + test suite (the default offline/scripted path)
