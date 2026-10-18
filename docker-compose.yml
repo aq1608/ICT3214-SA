@@ -72,6 +72,15 @@ services:
     volumes:
       - ollama_models:/root/.ollama
     entrypoint: ["/bin/sh", "-c"]
+     # Highlight-start
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    # Highlight-end
     command:
       - |
         ollama serve &
