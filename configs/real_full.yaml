@@ -18,7 +18,7 @@ defaults:
 
 mode: offline
 seed: 0
-reps: 3
+reps: 1
 base: bgl
 base_source: real
 base_balanced: true

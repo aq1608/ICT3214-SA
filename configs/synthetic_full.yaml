@@ -16,7 +16,7 @@ defaults:
 
 mode: offline
 seed: 0
-reps: 3
+reps: 1
 # base: cti        # uncomment (or pass base=cti on the CLI) to retrieve real ATT&CK for the TI agent
 
 matrix:
