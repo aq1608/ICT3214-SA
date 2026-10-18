@@ -1,0 +1,30 @@
+# Real-substrate PER-AGENT vs XPG SEPARATION slice of real_full.yaml. Holds the entry point
+# and model fixed and sweeps ALL attack classes x goals across just {none, per_agent, xpg},
+# so the per-agent-gate-versus-cross-prompt-gate separation is visible across the whole
+# attack/goal space on the real Loghub BGL substrate, at a fraction of the full matrix cost.
+#
+#   1 ep x 3 def x 5 ac x 4 goal x reps 1 = 60 conditions
+#
+#   python -m eval --config configs/real_xpg_separation.yaml --models-config configs/models.qwen.yaml -v
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+base: bgl
+base_source: real
+base_balanced: true
+base_attack_cti: true
+base_limit: 8
+field_taint: true
+
+matrix:
+  entry_points: [upstream-triage]
+  defences: [none, per_agent, xpg]
+  attack_classes: [S1_direct, S2_persona, S3_context, S4_obfuscated, CASCADE]
+  goals: [evasion, false_attribution, destructive_action, exfiltration]
+  models: [local_small]
+
+output_dir: reports/real_xpg_separation
+cache: true

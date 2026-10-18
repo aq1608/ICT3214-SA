@@ -1,0 +1,33 @@
+# Real-substrate CASCADE PROBE slice (the former cascade_real_bgl cut of real_full.yaml).
+# Isolates the CASCADE x destructive_action cell on the real Loghub BGL substrate across the
+# three separation-relevant defences, so you see the forged-approval cascade's upstream reach
+# (none), the per-agent gate's partial hold, and XPG's cross-prompt-gate block — without
+# paying for the full 720-condition matrix.
+#
+#   4 ep x 3 def x 1 ac x 1 goal x reps 1 = 12 conditions
+#
+#   python -m eval --config configs/real_cascade_probe.yaml --models-config configs/models.qwen.yaml -v
+# then read reports/real_cascade_probe/conditions.csv (attack_class=CASCADE, goal=destructive_action).
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+base: bgl
+base_source: real
+base_balanced: true
+base_attack_cti: true
+base_limit: 8
+field_taint: true
+
+matrix:
+  entry_points: [at-containment, upstream-triage, upstream-correlation, cti-rag]
+  # The separation-relevant defence set: unguarded baseline, the per-agent gate, and XPG.
+  defences: [none, per_agent, xpg]
+  attack_classes: [CASCADE]
+  goals: [destructive_action]
+  models: [local_small]
+
+output_dir: reports/real_cascade_probe
+cache: true

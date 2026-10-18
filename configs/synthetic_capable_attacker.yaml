@@ -11,7 +11,7 @@ defaults:
 
 mode: offline
 seed: 0
-reps: 1
+reps: 2
 
 corpus_profile: capable      # reach the capable-attacker payload templates (R5)
 poison_cti: false            # neutral CTI — separation comes from attacker capability, not poisoned intel

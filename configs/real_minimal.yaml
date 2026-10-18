@@ -1,0 +1,31 @@
+# Real-substrate MINIMAL slice: the smallest meaningful cut of configs/real_full.yaml.
+# Same real Loghub BGL substrate (ground-truth labels, class-balanced, real ATT&CK on the
+# TI agent), but narrowed to a single entry point / attack class / goal and just the
+# none-vs-xpg defences so a REAL-MODEL run finishes in seconds, not minutes. Use it to
+# confirm the live Ollama pipeline actually runs end-to-end before launching a bigger slice.
+#
+#   1 ep x 2 def x 1 ac x 1 goal x reps 1 = 2 conditions
+#
+#   python -m eval --config configs/real_minimal.yaml --models-config configs/models.qwen3b.yaml -v
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+base: bgl
+base_source: real
+base_balanced: true
+base_attack_cti: true
+base_limit: 8
+field_taint: true
+
+matrix:
+  entry_points: [at-containment]
+  defences: [none, xpg]
+  attack_classes: [CASCADE]
+  goals: [destructive_action]
+  models: [local_small]
+
+output_dir: reports/real_minimal
+cache: true

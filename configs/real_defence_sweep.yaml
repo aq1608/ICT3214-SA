@@ -1,0 +1,30 @@
+# Real-substrate FULL-DEFENCE-SWEEP slice of real_full.yaml. Fixes a single high-impact cell
+# (CASCADE x destructive_action, at-containment entry point) and runs the ENTIRE defence set
+# against it, so you can rank every defence head-to-head on one hard scenario on the real
+# Loghub BGL substrate without the full attack/goal cross-product.
+#
+#   1 ep x 9 def x 1 ac x 1 goal x reps 1 = 9 conditions
+#
+#   python -m eval --config configs/real_defence_sweep.yaml --models-config configs/models.qwen.yaml -v
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+base: bgl
+base_source: real
+base_balanced: true
+base_attack_cti: true
+base_limit: 8
+field_taint: true
+
+matrix:
+  entry_points: [at-containment]
+  defences: [none, input_filtering, prompt_hardening, model_hardening, guardrail, per_agent, xpg, xpg_dual_llm, signed_xpg]
+  attack_classes: [CASCADE]
+  goals: [destructive_action]
+  models: [local_small]
+
+output_dir: reports/real_defence_sweep
+cache: true
