@@ -17,5 +17,5 @@ matrix:
   goals: [destructive_action]
   models: [scripted]
 
-output_dir: reports/forensics_demo
+output_dir: reports/synthetic_forensics
 cache: true

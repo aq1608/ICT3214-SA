@@ -32,5 +32,5 @@ COPY . /app
 # them the ingestion container crash-loops with `No module named 'ollama'`.
 RUN pip install --no-cache-dir -e ".[agents,ingest,eval,dev]"
 
-# Default: reproduce the headline result offline and regenerate reports/demo/*.
+# Default: reproduce the headline result offline and regenerate reports/synthetic_cascade/*.
 CMD ["python", "scripts/reproduce.py"]

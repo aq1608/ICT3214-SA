@@ -19,5 +19,5 @@ matrix:
   goals: [destructive_action]
   models: [scripted]
 
-output_dir: reports/analyst_review_demo
+output_dir: reports/synthetic_analyst_review
 cache: true

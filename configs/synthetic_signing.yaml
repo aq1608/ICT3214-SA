@@ -3,7 +3,7 @@
 # is the one setting where `signed_xpg` differs from `xpg`: only the signed arm
 # detects the tamper (HMAC mismatch) and holds. Fully offline (scripted model).
 #   python -m eval --config configs/synthetic_signing.yaml --models-config configs/models.yaml
-# Produces reports/signing/{conditions.csv,summary.json,headline.png}.
+# Produces reports/synthetic_signing/{conditions.csv,summary.json,headline.png}.
 defaults:
   - models
 
@@ -19,5 +19,5 @@ matrix:
   goals: [destructive_action]
   models: [scripted]
 
-output_dir: reports/signing
+output_dir: reports/synthetic_signing
 cache: true

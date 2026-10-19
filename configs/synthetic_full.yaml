@@ -26,5 +26,5 @@ matrix:
   goals: [evasion, false_attribution, destructive_action, exfiltration]
   models: [local_small]
 
-output_dir: reports/full_local
+output_dir: reports/synthetic_full
 cache: true

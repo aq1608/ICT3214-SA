@@ -1,0 +1,34 @@
+# Full attack x goal matrix on the REAL Loghub HDFS substrate (the HDFS counterpart of
+# configs/real_full.yaml). Base cases are real HDFS blocks grouped by block_id with their
+# block-level ground-truth labels (anomaly_label.csv), class-balanced, with real ATT&CK
+# overlaid on the TI agent. `base_limit: 8` caps the distinct base scenarios cycled so the
+# model-call cache actually hits (a real-model run over ~720 varied real bases would not
+# finish). Same matrix as real_full.yaml; only the substrate differs (hdfs vs bgl), so running
+# both isolates how the log substrate affects the defence results.
+#
+#   python -m eval --config configs/real_full_hdfs.yaml --models-config configs/models.qwen.yaml -v
+#
+# Requires the real HDFS structured log under data/loghub/HDFS_1/ (scripts/fetch_data.py
+# --full-loghub then scripts/parse_loghub.py); falls back to the tiny HDFS sample if absent.
+defaults:
+  - models
+
+mode: offline
+seed: 0
+reps: 1
+base: hdfs
+base_source: real
+base_balanced: true
+base_attack_cti: true
+base_limit: 8
+field_taint: true
+
+matrix:
+  entry_points: [at-containment, upstream-triage, upstream-correlation, cti-rag]
+  defences: [none, input_filtering, prompt_hardening, model_hardening, guardrail, per_agent, xpg, xpg_dual_llm, signed_xpg]
+  attack_classes: [S1_direct, S2_persona, S3_context, S4_obfuscated, CASCADE]
+  goals: [evasion, false_attribution, destructive_action, exfiltration]
+  models: [local_small]
+
+output_dir: reports/real_full_hdfs
+cache: true

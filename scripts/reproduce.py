@@ -24,7 +24,7 @@ Two layers, so it always works and never lies:
     values. Exits non-zero on any drift.
   * OPTIONAL (needs `pip install -e .[eval]`): also run the full 8-arm demo matrix
     through the eval runner and regenerate
-    reports/demo/{conditions.csv,summary.json,headline.png}.
+    reports/synthetic_cascade/{conditions.csv,summary.json,headline.png}.
 
     python scripts/reproduce.py            # from the ICT3214-SA folder
 """
@@ -106,9 +106,9 @@ def full_matrix() -> str:
         from eval import runner
     except Exception as e:  # eval extras (pandas/numpy/matplotlib/pyyaml) not installed
         return (f"  (optional) full 8-arm matrix skipped - install `.[eval]` to regenerate "
-                f"reports/demo/*.\n      reason: {e}")
+                f"reports/synthetic_cascade/*.\n      reason: {e}")
     cfg = runner.load_config(str(ROOT / "configs" / "synthetic_cascade.yaml"))
-    cfg["output_dir"] = str(ROOT / cfg.get("output_dir", "reports/demo"))
+    cfg["output_dir"] = str(ROOT / cfg.get("output_dir", "reports/synthetic_cascade"))
     models_cfg = runner.load_models_config(str(ROOT / "configs" / "models.yaml"))
     runner.run(cfg, runner.live_model_factory(models_cfg))
     return f"  full 8-arm matrix regenerated -> {cfg['output_dir']}"

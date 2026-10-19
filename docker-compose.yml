@@ -142,7 +142,8 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - ./data:/app/data   # keep the host data mount (overriding `volumes` replaces the anchor's)
+      - ./data:/app/data      # keep the host data mount (overriding `volumes` replaces the anchor's)
+      - ./reports:/app/reports # run-history is durable + host-visible (archive + /history page)
       - queue:/app/state
     depends_on:
       ingestion:

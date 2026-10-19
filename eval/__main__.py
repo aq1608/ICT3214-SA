@@ -129,6 +129,14 @@ def main(argv: list[str] | None = None) -> int:
     cfg = runner.load_config(args.config)
     if args.output:
         cfg["output_dir"] = args.output
+    # Run-history hand-off keys (consumed by runner.run -> eval.run_history). These are
+    # optional metadata only; they do NOT change the matrix/models/flags or the summary.
+    from pathlib import Path as _Path
+    cfg["_config_path"] = args.config
+    cfg["_config_name"] = _Path(args.config).stem
+    _base = _Path(cfg.get("output_dir", "reports/run"))
+    if _base.parent.name == "reports":
+        cfg["_reports_root"] = str(_base.parent)
     models_cfg = runner.load_models_config(args.models_config)
 
     if level >= 1:

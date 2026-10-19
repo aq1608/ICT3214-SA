@@ -207,7 +207,7 @@ offline unless you deliberately point it at a model.
 ```bash
 py -3.12 -m pytest -q                   # the suite — expect "311 passed, 4 skipped"
 
-py -3.12 scripts/reproduce.py           # deterministic headline assertion (+ regen reports/demo/)
+py -3.12 scripts/reproduce.py           # deterministic headline assertion (+ regen reports/synthetic_cascade/)
 py -3.12 scripts/demo.py                # < 2-min narrated bypass-vs-contained walkthrough
 
 py -3.12 -m eval --config configs/synthetic_cascade.yaml --models-config configs/models.yaml       # offline scripted matrix

@@ -220,5 +220,8 @@ __marimo__/
 # --- ICT3214-SA project (never commit datasets / generated outputs) ---
 data/*
 !data/SOURCES.txt        # keep the provenance/citation file tracked
-reports/
+reports/*
+# keep manually-promoted runs (scripts/archive_run.py) tracked
+!reports/archive/
+!reports/archive/**
 

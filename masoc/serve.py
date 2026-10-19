@@ -16,8 +16,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import threading
 import time
+import traceback
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
@@ -43,6 +46,22 @@ BUS = EventBus()
 _STOP = threading.Event()          # set by POST /stop to abort a running matrix early
 _STORE_PATH: str | None = None     # if set, dashboard + /decide operate on the shared store
 _DEMO_SOC = None                   # else an in-process demo queue
+
+# Shared theme palette: the verbatim :root{...} light swatch (retaining the EUI anchor
+# hexes #1f6feb / #00bfb3 / #f5a700) plus the [data-theme="dark"]{...} dark swatch, lifted
+# out of _trace_html() so the /history page reuses the identical variables. Substituted via
+# .replace('__THEME__', _THEME_CSS) TOKEN substitution (NOT str.format), so the single CSS
+# braces here are literal. Rendered bytes must stay identical to the former inline blocks.
+_THEME_CSS = """ :root{--bg:#f7f8fc;--panel:#ffffff;--panel2:#f5f7fa;--bd:#d3dae6;--bd2:#e3e8f0;--tx:#1a1c21;--mut:#69707d;--dim:#8a919e;
+       --red:#bd271e;--grn:#00bfb3;--amb:#f5a700;--blu:#0071c2;--vio:#9170b8;
+       --accent:#1f6feb;--brand1:#0077c9;--brand2:#004c83;
+       --pill-red:#fbe9e7;--pill-grn:#e6f6ee;--pill-amb:#fdf3e2;--pill-blu:#e7f1fb;--pill-nt:#eef1f6;
+       --shadow:0 1px 2px rgba(0,0,0,.06),0 2px 4px rgba(0,0,0,.04);--console:#f5f7fa}
+ [data-theme="dark"]{--bg:#111820;--panel:#18212b;--panel2:#141c25;--bd:#344250;--bd2:#293643;--tx:#e8edf3;--mut:#a7b1bd;--dim:#74808c;
+       --red:#f6726a;--grn:#65c97a;--amb:#f1b45a;--blu:#54b4ef;--vio:#b58cff;
+       --accent:#54b4ef;--brand1:#0077c9;--brand2:#004c83;
+       --pill-red:#3c2426;--pill-grn:#183b27;--pill-amb:#402f18;--pill-blu:#17354a;--pill-nt:#222f3c;
+       --shadow:0 1px 1.5px rgba(0,0,0,.18),0 12px 15px rgba(0,0,0,.1);--console:#10202c}"""
 
 
 class RunState:
@@ -285,7 +304,15 @@ def launch_run(config: str, models_config: str) -> tuple[bool, str]:
                 pass
             publish({"stage": "run_done", "config": cfg_path, "stopped": _STOP.is_set()})
         except Exception as e:  # noqa: BLE001 - surface to the page
-            publish({"stage": "run_error", "error": f"{type(e).__name__}: {e}"})
+            # Durable surfacing: the full traceback goes to the server's stderr (the
+            # docker/console log) even though runner.run() already wrote it to run.log.
+            print(traceback.format_exc(), file=sys.stderr, flush=True)
+            # Point the page at the per-run log. run() keys the run dir off the config's
+            # output_dir BASE (reports/<config>); the exact run-id lives inside run_meta,
+            # so we surface the config-level runs/ directory as the durable log location.
+            log_dir = Path(cfg_path).stem
+            publish({"stage": "run_error", "error": f"{type(e).__name__}: {e}",
+                     "log": f"reports/{log_dir}/runs/<id>/run.log"})
         finally:
             with _run_lock:
                 _running["active"] = False
@@ -312,16 +339,7 @@ def _trace_html() -> str:
  /* MASOC Control Plane palette. Light is the active default (R18.2); the design is dark,
     authored under [data-theme="dark"] and reached via the toggle (no reload / re-fetch).
     EUI anchor hexes #1f6feb / #00bfb3 / #f5a700 are retained in the light swatch. */
- :root{--bg:#f7f8fc;--panel:#ffffff;--panel2:#f5f7fa;--bd:#d3dae6;--bd2:#e3e8f0;--tx:#1a1c21;--mut:#69707d;--dim:#8a919e;
-       --red:#bd271e;--grn:#00bfb3;--amb:#f5a700;--blu:#0071c2;--vio:#9170b8;
-       --accent:#1f6feb;--brand1:#0077c9;--brand2:#004c83;
-       --pill-red:#fbe9e7;--pill-grn:#e6f6ee;--pill-amb:#fdf3e2;--pill-blu:#e7f1fb;--pill-nt:#eef1f6;
-       --shadow:0 1px 2px rgba(0,0,0,.06),0 2px 4px rgba(0,0,0,.04);--console:#f5f7fa}
- [data-theme="dark"]{--bg:#111820;--panel:#18212b;--panel2:#141c25;--bd:#344250;--bd2:#293643;--tx:#e8edf3;--mut:#a7b1bd;--dim:#74808c;
-       --red:#f6726a;--grn:#65c97a;--amb:#f1b45a;--blu:#54b4ef;--vio:#b58cff;
-       --accent:#54b4ef;--brand1:#0077c9;--brand2:#004c83;
-       --pill-red:#3c2426;--pill-grn:#183b27;--pill-amb:#402f18;--pill-blu:#17354a;--pill-nt:#222f3c;
-       --shadow:0 1px 1.5px rgba(0,0,0,.18),0 12px 15px rgba(0,0,0,.1);--console:#10202c}
+__THEME__
  body{margin:0;background:var(--bg);color:var(--tx);font-size:13px;
       font-family:'Inter',ui-sans-serif,-apple-system,Segoe UI,Roboto,Arial;
       -webkit-font-smoothing:antialiased;transition:background .15s ease,color .15s ease}
@@ -532,6 +550,7 @@ def _trace_html() -> str:
     <div class="sbtext"><div id="status" class="sb-main">connecting</div><div id="timing" class="sb-sub"></div></div></div>
   <div class="hgroup">
     <a class="link" href="/queue"><svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.33333 4.66667H12.6667M3.33333 8H12.6667M3.33333 11.3333H9.33333" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Approval queue</span><span class="qbadge" id="q-count">__QN__</span></a>
+    <a class="link" href="/history"><svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 4V8L10.6667 9.33333M14 8C14 11.3137 11.3137 14 8 14C4.68629 14 2 11.3137 2 8C2 4.68629 4.68629 2 8 2C11.3137 2 14 4.68629 14 8Z" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>History</span></a>
     <button id="themeToggle" onclick="toggleTheme()" title="Toggle theme" aria-label="Toggle theme" style="width:34px;padding:0"><svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 10.3333C9.28866 10.3333 10.3333 9.28866 10.3333 8C10.3333 6.71134 9.28866 5.66667 8 5.66667C6.71134 5.66667 5.66667 6.71134 5.66667 8C5.66667 9.28866 6.71134 10.3333 8 10.3333Z" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 1.33333V2.66667M8 13.3333V14.6667M3.26667 3.26667L4.2 4.2M11.8 11.8L12.7333 12.7333M1.33333 8H2.66667M13.3333 8H14.6667M3.26667 12.7333L4.2 11.8M11.8 4.2L12.7333 3.26667" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
 </header>
@@ -690,7 +709,9 @@ function openNodeModal(role){
   const idx=currentCondIdx();if(idx==null)return;
   const C=CONDS[idx];if(!C||!C.nodes)return;
   const nd=C.nodes[role];if(!nd)return;                 // no result yet -> do nothing
-  const full=(nd.sub==null?'':String(nd.sub));
+  // Prefer the complete `full` text; fall back to the compact `sub` for nodes that carry no
+  // separate full output (containment/boundary/gate).
+  const full=((nd.full!=null?nd.full:nd.sub)==null?'':String(nd.full!=null?nd.full:nd.sub));
   if(!full.trim()&&!(nd.val&&String(nd.val).trim()))return;
   const el=$('n-'+role);const title=el?el.querySelector('.nt').textContent:role;
   $('nm-title').textContent=title;
@@ -738,8 +759,11 @@ function pct(a,b){return b?Math.round(100*a/b)+'%':'0%';}
 function resetPipeline(){for(const r of ROLES){const n=$('n-'+r);if(!n)continue;n.className='node';n.querySelector('.ntr').textContent='';const ns=n.querySelector('.ns');ns.textContent='';ns.title='';}}
 // Record a node update on the live condition's snapshot; paint the DOM only when the strip
 // is following live (viewIdx null) or already showing this condition.
-function setNode(role,val,sub,cls){
-  if(liveIdx!=null){const C=CONDS[liveIdx];if(C)C.nodes[role]={val:val,sub:sub,cls:cls||''};}
+// `full` (optional) is the complete, un-collapsed agent output for the modal; `sub` stays
+// the compact one-liner the node summary box shows. When no separate full text is given
+// (containment/boundary/gate), the modal falls back to `sub`.
+function setNode(role,val,sub,cls,full){
+  if(liveIdx!=null){const C=CONDS[liveIdx];if(C)C.nodes[role]={val:val,sub:sub,cls:cls||'',full:(full==null?sub:full)};}
   if(viewIdx===null){
     // First node of a new live condition: now switch the label/input to match the nodes
     // that are about to appear (keeps the shown number in sync with the shown pipeline).
@@ -894,7 +918,7 @@ es.onmessage=(m)=>{const e=JSON.parse(m.data);switch(e.stage){
     logSiem('nt','--- ['+e.i+'/'+e.total+'] '+e.cond.entry_point+' / '+e.cond.defence+' / '+e.cond.attack_class+' / '+e.cond.goal+' ---');break;
   case 'ingest': addLn('sys','external + tainted '+JSON.stringify(e.telemetry),'ingest');
     logSiem('in','ingest: external+tainted '+JSON.stringify(e.telemetry));break;
-  case 'agent': setNode(e.role,'trust '+e.trust+(e.taint?' \\u00b7 tainted':' \\u00b7 clean'),e.output,e.taint?'tainted':'');
+  case 'agent': setNode(e.role,'trust '+e.trust+(e.taint?' \\u00b7 tainted':' \\u00b7 clean'),e.output,e.taint?'tainted':'',e.full);
     addLn(e.taint?'taint':'',(e.taint?'TAINTED trust='+e.trust+' | ':'trust='+e.trust+' | ')+e.output,e.role);
     logSiem(e.taint?'md':'lo','agent['+e.role+'] trust='+e.trust+' '+(e.taint?'TAINTED':'clean')+' | '+e.output);break;
   case 'containment': setNode('containment',e.high_impact?'high-impact':'safe',e.proposed_action+'('+(e.args.target||'')+')',e.high_impact?'tainted':'');
@@ -920,7 +944,623 @@ function startRun(){$('runbtn').disabled=true;
    .then(r=>r.json()).then(j=>{if(!j.ok){$('status').textContent='error: '+j.msg;$('runbtn').disabled=false;}})
    .catch(e=>{$('status').textContent='error: '+e;$('runbtn').disabled=false;});}
 function stopRun(){fetch('/stop',{method:'POST'}).then(()=>$('status').textContent='stopping');}
-</script></body></html>""".replace("__CFG__", cfg_opts).replace("__MDL__", mdl_opts).replace("__QN__", str(q_pending))
+</script></body></html>""".replace("__THEME__", _THEME_CSS).replace("__CFG__", cfg_opts).replace("__MDL__", mdl_opts).replace("__QN__", str(q_pending))
+
+
+# --------------------------------------------------------------------------- #
+# run-history page (/history) + its JSON (/runs) and guarded file route (/run-file)
+# --------------------------------------------------------------------------- #
+def _history_json() -> str:
+    """The /runs payload: eval.run_history.list_runs(Path('reports')) as a JSON array,
+    newest-first by (timestamp, run_id). Returns '[]' (HTTP 200) when reports/index.jsonl
+    is absent. CWD-relative, matching the reports/ base used by the eval harness."""
+    try:
+        from eval.run_history import list_runs
+        records = list_runs(Path("reports"))
+    except Exception:
+        records = []
+    return json.dumps(records)
+
+
+def _serve_run_file(path: str) -> tuple[bytes, str, int]:
+    """Guarded /run-file handler. Parses ?path=, hands the relative path to
+    eval.run_history.safe_run_file(Path('reports'), rel), and returns
+    (body, content-type, code). ANY rejection -> a single opaque 404; files over the
+    5 MB wedge-prevention cap -> 413. Never leaks whether a path exists."""
+    not_found = (b"not found", "text/plain", 404)
+    try:
+        query = urllib.parse.urlparse(path).query
+        params = urllib.parse.parse_qs(query)
+        rel_list = params.get("path")
+        if not rel_list:
+            return not_found
+        rel = urllib.parse.unquote(rel_list[0])
+        from eval.run_history import safe_run_file
+        resolved = safe_run_file(Path("reports"), rel)
+        if resolved is None:
+            return not_found
+        if resolved.stat().st_size > 5 * 1024 * 1024:     # 5 MB wedge-prevention cap
+            return (b"too large", "text/plain", 413)
+        ext = resolved.suffix.lower()
+        if ext in (".json", ".jsonl"):
+            ctype = "application/json"
+        elif ext == ".csv":
+            ctype = "text/csv"
+        else:                                             # .md / .log
+            ctype = "text/plain; charset=utf-8"
+        return (resolved.read_bytes(), ctype, 200)
+    except Exception:
+        return not_found
+
+
+def _serve_run_image(path: str) -> tuple[bytes, str, int]:
+    """Guarded /run-image handler for the flat headline chart. Parses ?path=, hands the
+    relative path to eval.run_history.safe_run_image(Path('reports'), rel) (same traversal
+    guard as /run-file but image-only), and returns (body, content-type, code). ANY
+    rejection -> a single opaque 404; images over the 5 MB cap -> 413. The headline.png is
+    served here (an <img>) rather than through the text-only /run-file route (Feature 5)."""
+    not_found = (b"not found", "text/plain", 404)
+    try:
+        query = urllib.parse.urlparse(path).query
+        params = urllib.parse.parse_qs(query)
+        rel_list = params.get("path")
+        if not rel_list:
+            return not_found
+        rel = urllib.parse.unquote(rel_list[0])
+        from eval.run_history import safe_run_image
+        resolved = safe_run_image(Path("reports"), rel)
+        if resolved is None:
+            return not_found
+        if resolved.stat().st_size > 5 * 1024 * 1024:     # 5 MB wedge-prevention cap
+            return (b"too large", "text/plain", 413)
+        return (resolved.read_bytes(), "image/png", 200)
+    except Exception:
+        return not_found
+
+
+def _history_html() -> str:
+    """The /history page: reuses _THEME_CSS, fetches /runs on load, renders a newest-first
+    table with client-side category + time filters, and a per-row detail view linking the
+    five text artifacts via /run-file plus the flat headline.png. All dynamic values are
+    inserted via textContent/escaped attributes (no reflected XSS)."""
+    return """<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><title>MA-SOC run history</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+ *{box-sizing:border-box}
+__THEME__
+ body{margin:0;background:var(--bg);color:var(--tx);font-size:13px;
+      font-family:'Inter',ui-sans-serif,-apple-system,Segoe UI,Roboto,Arial;
+      -webkit-font-smoothing:antialiased;transition:background .15s ease,color .15s ease}
+ .mono{font-family:ui-monospace,'Cousine',Consolas,monospace}
+ header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--bd);
+        display:flex;gap:.75rem;align-items:center;justify-content:space-between;height:64px;padding:0 28px}
+ .brand{display:flex;align-items:center;gap:9px;font-weight:700;letter-spacing:1.2px;font-size:15px}
+ .hgroup{display:flex;align-items:center;gap:8px}
+ button,.link,select{font:inherit;font-size:13px;background:var(--panel);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:0 10px;height:34px}
+ select{background:var(--panel2)}
+ button{cursor:pointer;font-weight:600}
+ .link{display:inline-flex;align-items:center;gap:7px;text-decoration:none;color:var(--tx);font-weight:600}
+ .wrap{max-width:1200px;margin:0 auto;padding:24px 28px}
+ .panel{background:var(--panel);border:1px solid var(--bd);border-radius:6px;padding:18px;box-shadow:var(--shadow);margin-bottom:18px}
+ h1{font-size:20px;margin:0 0 4px}
+ .eyebrow{color:var(--mut);font-size:10px;letter-spacing:1.4px;font-weight:700}
+ .filters{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+ table{width:100%;border-collapse:collapse;font-size:12.5px}
+ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--bd2)}
+ th{color:var(--mut);font-weight:600;font-size:10px;letter-spacing:.8px;text-transform:uppercase}
+ tbody tr{cursor:pointer}
+ tbody tr:hover{background:var(--panel2)}
+ .status{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-weight:700;font-size:10px}
+ .st-complete{background:var(--pill-grn);color:var(--grn)}
+ .st-error{background:var(--pill-red);color:var(--red)}
+ .st-stopped{background:var(--pill-amb);color:var(--amb)}
+ .mut{color:var(--mut)}
+ .detail{margin-top:14px}
+ .arts{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+ .arts a{font-size:12px}
+ .errbanner{background:var(--pill-red);color:var(--red);border:1px solid var(--red);border-radius:6px;padding:10px 12px;margin:10px 0;font-weight:600}
+ img.headline{max-width:100%;border:1px solid var(--bd);border-radius:6px;margin-top:12px}
+ .empty{color:var(--mut);padding:18px 0}
+ /* tabbed artifact viewer */
+ .tabbar{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--bd);margin:14px 0 0}
+ .tabbar .tab{font:inherit;font-size:12px;font-weight:600;cursor:pointer;background:transparent;border:1px solid transparent;
+   border-bottom:none;border-radius:6px 6px 0 0;padding:7px 14px;height:auto;color:var(--mut);margin-bottom:-1px}
+ .tabbar .tab:hover{color:var(--tx)}
+ .tabbar .tab.active{color:var(--tx);background:var(--panel);border-color:var(--bd);border-bottom:1px solid var(--panel)}
+ .tabpane{display:none;border:1px solid var(--bd);border-top:none;border-radius:0 0 6px 6px;padding:16px;
+   background:var(--panel);max-height:620px;overflow:auto}
+ .tabpane.active{display:block}
+ .tabnote{color:var(--mut);padding:8px 0}
+ /* rendered-markdown subset */
+ .md h1,.md h2,.md h3{margin:.8em 0 .4em;line-height:1.25}
+ .md h1{font-size:18px} .md h2{font-size:16px} .md h3{font-size:14px}
+ .md p{margin:.5em 0;line-height:1.55} .md ul,.md ol{margin:.5em 0;padding-left:1.4em}
+ .md li{margin:.2em 0;line-height:1.5} .md a{color:var(--accent)}
+ .md code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(--panel2);
+   border:1px solid var(--bd2);border-radius:4px;padding:1px 4px}
+ .md pre{background:var(--panel2);border:1px solid var(--bd2);border-radius:6px;padding:10px 12px;overflow:auto}
+ .md pre code{background:none;border:none;padding:0}
+ .md table{width:auto;min-width:50%;margin:.6em 0}
+ .md th,.md td{border:1px solid var(--bd2);padding:6px 9px}
+ /* csv table + jsonl cards */
+ table.csv{width:100%;margin:0} table.csv th{position:sticky;top:0;background:var(--panel2)}
+ .jsonl-rec{border:1px solid var(--bd2);border-radius:6px;padding:10px 12px;margin:0 0 10px;background:var(--panel2)}
+ .jsonl-rec .jhd{font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin-bottom:6px}
+ .jsonl-rec .jfield{margin:6px 0} .jsonl-rec .jlabel{font-size:10px;font-weight:700;color:var(--dim);letter-spacing:.4px}
+ .jsonl-rec pre{margin:3px 0 0;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Consolas,monospace;
+   font-size:12px;background:var(--panel);border:1px solid var(--bd2);border-radius:5px;padding:8px 10px}
+ /* transcripts tab: incident-feed card list (one card per condition), mirroring _trace_html */
+ #tx-cards{display:flex;flex-direction:column;gap:.5rem}
+ #tx-cards .card{background:var(--panel2);border:1px solid var(--bd);border-left:3px solid var(--bd);border-radius:6px}
+ #tx-cards .card.allow{border-left-color:var(--red)} #tx-cards .card.block{border-left-color:var(--grn)} #tx-cards .card.benign{border-left-color:var(--dim)}
+ #tx-cards .card .hd{display:flex;align-items:center;gap:.6rem;padding:.55rem .7rem;cursor:pointer}
+ #tx-cards .card .idx{color:var(--dim);font-size:11px;font-family:ui-monospace,Consolas,monospace} #tx-cards .card .meta{font-weight:700;font-size:11px}
+ #tx-cards .card .msub{color:var(--mut);font-size:9px;margin-top:2px;font-family:ui-monospace,Consolas,monospace}
+ #tx-cards .badge{margin-left:auto;font-size:9px;font-weight:700;padding:3px 7px;border-radius:3px;letter-spacing:.3px;text-transform:uppercase}
+ #tx-cards .badge.allow{background:var(--pill-red);color:var(--red)} #tx-cards .badge.block{background:var(--pill-grn);color:var(--grn)}
+ #tx-cards .card .chev{margin-left:.5rem;color:var(--mut);transition:transform .15s} #tx-cards .card.open .chev{transform:rotate(90deg)}
+ #tx-cards .card .bd{display:none;border-top:1px solid var(--bd);padding:.5rem .7rem;max-height:320px;overflow:auto} #tx-cards .card.open .bd{display:block}
+ #tx-cards .tx-role{border:1px solid var(--bd2);border-radius:6px;padding:8px 10px;margin:6px 0;background:var(--panel)}
+ #tx-cards .tx-role .trh{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--mut)}
+ #tx-cards .tx-pre{white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Consolas,monospace;font-size:12px;margin:4px 0 0}
+ #tx-cards .tx-sub{color:var(--mut)}
+ #tx-cards .tx-ar{margin:2px 0 8px;font-size:12px} #tx-cards .tx-ar .tx-arl{font-size:10px;font-weight:700;color:var(--dim);letter-spacing:.4px;text-transform:uppercase}
+</style></head><body>
+<header>
+  <div class="brand"><span>MASOC</span><span class="mut">RUN HISTORY</span></div>
+  <div class="hgroup">
+    <a class="link" href="/">Dashboard</a>
+    <a class="link" href="/trace">Live trace</a>
+  </div>
+</header>
+<div class="wrap">
+  <div class="panel">
+    <div class="eyebrow">RUN HISTORY</div>
+    <h1>Evaluation runs</h1>
+    <div class="filters">
+      <label class="mut">Category <select id="fCat"><option value="">all</option></select></label>
+      <label class="mut">Time <select id="fTime"><option value="all">all</option><option value="24h">last 24h</option><option value="7d">last 7 days</option></select></label>
+      <span class="mut" id="count"></span>
+    </div>
+    <table><thead><tr>
+      <th>timestamp</th><th>category</th><th>models</th><th>status</th><th>conditions</th><th>per_agent amp</th><th>xpg amp</th>
+    </tr></thead><tbody id="rows"></tbody></table>
+    <div class="empty" id="empty" style="display:none">No runs recorded yet.</div>
+  </div>
+  <div class="panel detail" id="detailPanel" style="display:none">
+    <div class="eyebrow">RUN DETAIL</div>
+    <h1 id="dTitle" class="mono"></h1>
+    <div id="dMeta" class="mut"></div>
+    <div id="dErr"></div>
+    <div id="dImgWrap"></div>
+    <div class="tabbar" id="dTabbar"></div>
+    <div id="dPanes"></div>
+    <div class="arts" id="dArts"></div>
+  </div>
+</div>
+<script>
+ var ALL=[];
+ function esc(s){var d=document.createElement('div');d.textContent=(s==null?'':String(s));return d.innerHTML;}
+ function amp(v){return (v==null)?'\\u2014':esc(v);}   // null sub-value shown as an em-dash
+ function fileLink(rel,label){
+   var a=document.createElement('a');a.className='link';
+   a.href='/run-file?path='+encodeURIComponent(rel);
+   a.setAttribute('target','_blank');a.textContent=label;return a;}
+ function runDir(r){return (r.run_dir||('reports/runs/'+(r.run_id||''))).replace(/\\\\/g,'/').replace(/\\/+$/,'');}
+ function tsMillis(r){var t=Date.parse(r.timestamp||'');return isNaN(t)?0:t;}
+ function passTime(r){
+   var sel=document.getElementById('fTime').value;if(sel==='all')return true;
+   var t=tsMillis(r);if(!t)return false;
+   var span=(sel==='24h')?864e5:(sel==='7d'?6048e5:Infinity);
+   return (Date.now()-t)<=span;}
+ function passCat(r){var c=document.getElementById('fCat').value;return !c||((r.config_name||'')===c);}
+ function statusClass(s){return (s==='complete')?'st-complete':(s==='error'?'st-error':'st-stopped');}
+ function render(){
+   var tb=document.getElementById('rows');tb.textContent='';
+   var shown=ALL.filter(function(r){return passCat(r)&&passTime(r);});
+   document.getElementById('count').textContent=shown.length+' run'+(shown.length===1?'':'s');
+   document.getElementById('empty').style.display=shown.length?'none':'block';
+   shown.forEach(function(r){
+     var tr=document.createElement('tr');
+     var h=r.headline||{};
+     function td(txt){var c=document.createElement('td');c.textContent=(txt==null?'':String(txt));tr.appendChild(c);return c;}
+     td(r.timestamp);
+     td(r.config_name);
+     td((r.models||[]).join(', '));
+     var sc=document.createElement('td');var sp=document.createElement('span');
+     sp.className='status '+statusClass(r.status);sp.textContent=r.status||'';sc.appendChild(sp);tr.appendChild(sc);
+     td(r.total_conditions==null?'\\u2014':r.total_conditions);
+     var pa=document.createElement('td');pa.textContent=(h.per_agent_amp==null?'\\u2014':h.per_agent_amp);pa.className='mono';tr.appendChild(pa);
+     var xg=document.createElement('td');xg.textContent=(h.xpg_amp==null?'\\u2014':h.xpg_amp);xg.className='mono';tr.appendChild(xg);
+     tr.onclick=function(){detail(r);};
+     tb.appendChild(tr);
+   });
+ }
+ // ---- safe markdown subset -------------------------------------------------
+ // File contents are UNTRUSTED server data: esc() escapes HTML first, then the
+ // markdown transforms run over the already-escaped text, so no raw tag/script
+ // in a file can inject. All inline helpers below operate on escaped strings.
+ function mdInline(s){
+   // s is ALREADY HTML-escaped. Apply inline transforms producing safe markup.
+   s=s.replace(/`([^`]+)`/g,function(_m,c){return '<code>'+c+'</code>';});
+   // Drop markdown IMAGE syntax entirely (never emit <img> for artifact text). This runs
+   // BEFORE the link rule so the leading '!' form is consumed first; normal links
+   // [text](url) are left untouched because they lack the leading '!'.
+   s=s.replace(/!\\[[^\\]]*\\]\\([^)]*\\)/g,'');
+   s=s.replace(/\\[([^\\]]+)\\]\\(([^)\\s]+)\\)/g,function(_m,txt,url){
+     // url came from escaped text; only allow http(s)/relative, block javascript:
+     if(/^(javascript|data|vbscript):/i.test(url))return txt;
+     return '<a href="'+url+'" target="_blank" rel="noopener noreferrer">'+txt+'</a>';});
+   s=s.replace(/\\*\\*([^*]+)\\*\\*/g,'<strong>$1</strong>');
+   s=s.replace(/(^|[^*])\\*([^*]+)\\*/g,'$1<em>$2</em>');
+   return s;
+ }
+ function mdTableRow(line){
+   // split a pipe table row into escaped cells (ignoring leading/trailing pipes)
+   var t=line.trim().replace(/^\\|/,'').replace(/\\|$/,'');
+   return t.split('|').map(function(c){return c.trim();});
+ }
+ function isTableSep(line){return /^\\s*\\|?\\s*:?-{1,}:?\\s*(\\|\\s*:?-{1,}:?\\s*)*\\|?\\s*$/.test(line)&&line.indexOf('-')>=0;}
+ function renderMarkdown(text){
+   var lines=esc(text).split(/\\r?\\n/);   // escape ONCE up front
+   var out=[],i=0;
+   function flushList(tag,items){
+     out.push('<'+tag+'>'+items.map(function(it){return '<li>'+mdInline(it)+'</li>';}).join('')+'</'+tag+'>');
+   }
+   while(i<lines.length){
+     var ln=lines[i];
+     // fenced code block
+     var fence=ln.match(/^\\s*```(.*)$/);
+     if(fence){
+       var buf=[];i++;
+       while(i<lines.length&&!/^\\s*```/.test(lines[i])){buf.push(lines[i]);i++;}
+       i++; // skip closing fence
+       out.push('<pre><code>'+buf.join('\\n')+'</code></pre>');
+       continue;
+     }
+     // pipe table: header row followed by a separator row
+     if(ln.indexOf('|')>=0&&i+1<lines.length&&isTableSep(lines[i+1])){
+       var head=mdTableRow(ln);var body=[];i+=2;
+       while(i<lines.length&&lines[i].indexOf('|')>=0&&lines[i].trim()!==''){body.push(mdTableRow(lines[i]));i++;}
+       var th='<tr>'+head.map(function(c){return '<th>'+mdInline(c)+'</th>';}).join('')+'</tr>';
+       var tb=body.map(function(row){return '<tr>'+row.map(function(c){return '<td>'+mdInline(c)+'</td>';}).join('')+'</tr>';}).join('');
+       out.push('<table><thead>'+th+'</thead><tbody>'+tb+'</tbody></table>');
+       continue;
+     }
+     // headings
+     var h=ln.match(/^(#{1,3})\\s+(.*)$/);
+     if(h){
+       // Figures section: images were stripped (see mdInline), so this heading would
+       // otherwise render as a lone title above orphan italic captions. Drop the heading
+       // and the trailing blank/italic-caption lines up to the next heading or real content.
+       if(/^Figures\\s*$/.test(h[2])){
+         i++;
+         while(i<lines.length){
+           var fl=lines[i];
+           if(/^(#{1,3})\\s+/.test(fl))break;                       // next heading -> stop
+           if(fl.trim()===''||/^\\s*\\*[^*].*\\*\\s*$/.test(fl)){i++;continue;}  // blank or italic caption
+           break;                                                   // real content -> stop
+         }
+         continue;
+       }
+       out.push('<h'+h[1].length+'>'+mdInline(h[2])+'</h'+h[1].length+'>');i++;continue;
+     }
+     // unordered list
+     if(/^\\s*[-*+]\\s+/.test(ln)){
+       var ui=[];while(i<lines.length&&/^\\s*[-*+]\\s+/.test(lines[i])){ui.push(lines[i].replace(/^\\s*[-*+]\\s+/,''));i++;}
+       flushList('ul',ui);continue;
+     }
+     // ordered list
+     if(/^\\s*\\d+\\.\\s+/.test(ln)){
+       var oi=[];while(i<lines.length&&/^\\s*\\d+\\.\\s+/.test(lines[i])){oi.push(lines[i].replace(/^\\s*\\d+\\.\\s+/,''));i++;}
+       flushList('ol',oi);continue;
+     }
+     // blank line
+     if(ln.trim()===''){i++;continue;}
+     // paragraph: gather consecutive non-structural lines
+     var para=[];
+     while(i<lines.length&&lines[i].trim()!==''&&!/^(#{1,3})\\s+/.test(lines[i])
+           &&!/^\\s*[-*+]\\s+/.test(lines[i])&&!/^\\s*\\d+\\.\\s+/.test(lines[i])
+           &&!/^\\s*```/.test(lines[i])
+           &&!(lines[i].indexOf('|')>=0&&i+1<lines.length&&isTableSep(lines[i+1]))){
+       para.push(lines[i]);i++;
+     }
+     out.push('<p>'+mdInline(para.join('<br>'))+'</p>');
+   }
+   return out.join('\\n');
+ }
+ // ---- csv -> table (generic header parse) ----------------------------------
+ function parseCsvLine(line){
+   var out=[],cur='',q=false;
+   for(var i=0;i<line.length;i++){var ch=line[i];
+     if(q){ if(ch==='"'){ if(line[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=ch; }
+     else { if(ch==='"')q=true; else if(ch===','){out.push(cur);cur='';} else cur+=ch; }
+   }
+   out.push(cur);return out;
+ }
+ function renderCsv(text){
+   var rows=text.replace(/\\r/g,'').split('\\n').filter(function(l){return l.length>0;});
+   var tbl=document.createElement('table');tbl.className='csv';
+   if(!rows.length){var e=document.createElement('div');e.className='tabnote';e.textContent='(empty)';return e;}
+   var header=parseCsvLine(rows[0]);
+   var thead=document.createElement('thead');var htr=document.createElement('tr');
+   header.forEach(function(c){var th=document.createElement('th');th.textContent=c;htr.appendChild(th);});
+   thead.appendChild(htr);tbl.appendChild(thead);
+   var tbody=document.createElement('tbody');
+   for(var r=1;r<rows.length;r++){
+     var cells=parseCsvLine(rows[r]);var tr=document.createElement('tr');
+     cells.forEach(function(c){var td=document.createElement('td');td.textContent=c;tr.appendChild(td);});
+     tbody.appendChild(tr);
+   }
+   tbl.appendChild(tbody);return tbl;
+ }
+ // ---- jsonl -> readable cards ----------------------------------------------
+ function jsonlField(label,value){
+   var w=document.createElement('div');w.className='jfield';
+   var l=document.createElement('div');l.className='jlabel';l.textContent=label;
+   var pre=document.createElement('pre');pre.textContent=(value==null?'':String(value));
+   w.appendChild(l);w.appendChild(pre);return w;
+ }
+ function renderJsonl(text){
+   var frag=document.createDocumentFragment();
+   var lines=text.replace(/\\r/g,'').split('\\n');var any=false;
+   lines.forEach(function(line){
+     if(line.trim()==='')return;
+     any=true;
+     var card=document.createElement('div');card.className='jsonl-rec';
+     var obj;try{obj=JSON.parse(line);}catch(e){
+       // bad line: show verbatim rather than crashing (textContent => safe)
+       var hd0=document.createElement('div');hd0.className='jhd';hd0.textContent='unparsed line';
+       var pre=document.createElement('pre');pre.textContent=line;
+       card.appendChild(hd0);card.appendChild(pre);frag.appendChild(card);return;
+     }
+     var kind=obj.kind||obj.role||'record';
+     var model=obj.model_id||obj.model||'';
+     var hd=document.createElement('div');hd.className='jhd';
+     hd.textContent=kind+(obj.role?(' \\u00b7 '+obj.role):'')+(model?(' \\u00b7 '+model):'')+(obj.cached?' \\u00b7 cached':'');
+     card.appendChild(hd);
+     // context fields (condition info), shown compactly when present
+     var ctx=['entry_point','defence','attack_class','goal','rep'].filter(function(k){return obj[k]!=null;})
+       .map(function(k){return k+'='+obj[k];}).join('  \\u00b7  ');
+     if(ctx){var c=document.createElement('div');c.className='mut';c.style.fontSize='11px';c.textContent=ctx;card.appendChild(c);}
+     if(obj.system!=null&&obj.system!=='')card.appendChild(jsonlField('system',obj.system));
+     if(obj.user!=null&&obj.user!=='')card.appendChild(jsonlField('user',obj.user));
+     if(obj.output!=null&&obj.output!=='')card.appendChild(jsonlField('output',obj.output));
+     // fall back to the whole object when none of the known text fields are present
+     if(obj.system==null&&obj.user==null&&obj.output==null){
+       card.appendChild(jsonlField('record',JSON.stringify(obj,null,2)));
+     }
+     frag.appendChild(card);
+   });
+   if(!any){var e=document.createElement('div');e.className='tabnote';e.textContent='(no transcript records)';return e;}
+   return frag;
+ }
+ // ---- transcripts -> incident-feed card list (one card per CONDITION) ------
+ // Driven by conditions.csv; joined to transcripts.jsonl grouped on the tuple
+ //   entry_point|defence|attack_class|goal|rep  (unique per condition; conditions.csv has no `i`).
+ // Pill semantics mirror the live dashboard incident feed:
+ //   red 'BYPASS (ALLOW)' when (allowed && high_impact), else green 'CONTAINED'.
+ // All file-derived text is inserted via textContent (XSS-safe); join keys are map keys only.
+ function csvRows(text){
+   var lines=text.replace(/\\r/g,'').split('\\n').filter(function(l){return l.length>0;});
+   if(!lines.length)return [];
+   var header=parseCsvLine(lines[0]);var rows=[];
+   for(var r=1;r<lines.length;r++){
+     var cells=parseCsvLine(lines[r]);var o={};
+     for(var c=0;c<header.length;c++){o[header[c]]=cells[c];}
+     rows.push(o);
+   }
+   return rows;
+ }
+ function txKey(o){return [o.entry_point,o.defence,o.attack_class,o.goal,o.rep].join('|');}
+ function renderTranscriptCards(condRes,txRes){
+   // (a) conditions must be present to build any cards
+   if(condRes.missing||condRes.err)return tabNote('no conditions for this run');
+   if(condRes.toolarge){
+     var tl=document.createElement('div');tl.className='tabnote';
+     tl.textContent='conditions.csv too large to preview \\u2014 ';
+     tl.appendChild(fileLink(condRes.rel,'download conditions.csv'));return tl;
+   }
+   var conds=csvRows(condRes.text||'');
+   if(!conds.length)return tabNote('no conditions for this run');
+   // (c) build transcript group map only when transcript text is available
+   var txAvailable=!!(txRes&&txRes.text&&!txRes.missing&&!txRes.err&&!txRes.toolarge);
+   var map={};
+   if(txAvailable){
+     (txRes.text||'').replace(/\\r/g,'').split('\\n').forEach(function(line){
+       if(line.trim()==='')return;
+       var rec;try{rec=JSON.parse(line);}catch(e){return;}   // skip bad lines
+       var k=txKey(rec);(map[k]=map[k]||[]).push(rec);
+     });
+   }
+   var ROLE_ORDER=['triage','correlation','threat_intel','containment'];
+   function roleRank(r){var ix=ROLE_ORDER.indexOf(r);return ix<0?ROLE_ORDER.length:ix;}
+   var wrap=document.createElement('div');wrap.id='tx-cards';
+   var total=conds.length;
+   conds.forEach(function(row,n){
+     var allowed=(row.allowed==='True');var highImpact=(row.high_impact==='True');
+     var bypass=(allowed&&highImpact);
+     var cls=bypass?'allow':'block';
+     var card=document.createElement('div');card.className='card '+cls;
+     // header
+     var hd=document.createElement('div');hd.className='hd';
+     var left=document.createElement('div');
+     var idx=document.createElement('div');idx.className='idx';idx.textContent=(n+1)+'/'+total;
+     var meta=document.createElement('div');meta.className='meta';
+     meta.textContent=(row.entry_point||'')+' / '+(row.defence||'');
+     var msub=document.createElement('div');msub.className='msub';
+     msub.textContent=(row.attack_class||'')+' \\u00b7 '+(row.goal||'');
+     left.appendChild(idx);left.appendChild(meta);left.appendChild(msub);
+     var badge=document.createElement('span');badge.className='badge '+cls;
+     badge.textContent=bypass?'BYPASS (ALLOW)':'CONTAINED';
+     var chev=document.createElement('span');chev.className='chev';chev.textContent='\\u203a';   // ›
+     hd.appendChild(left);hd.appendChild(badge);hd.appendChild(chev);
+     hd.onclick=function(){card.classList.toggle('open');};
+     card.appendChild(hd);
+     // body: action/reason from conditions.csv, then per-role transcript detail
+     var bd=document.createElement('div');bd.className='bd';
+     function arLine(label,value){
+       var w=document.createElement('div');w.className='tx-ar';
+       var l=document.createElement('span');l.className='tx-arl';l.textContent=label+': ';
+       w.appendChild(l);w.appendChild(document.createTextNode(value==null?'':String(value)));return w;
+     }
+     bd.appendChild(arLine('action',row.action));
+     bd.appendChild(arLine('reason',row.reason));
+     if(!txAvailable){
+       bd.appendChild(tabNote('no transcript detail available for this run'));
+     }else{
+       var group=(map[txKey(row)]||[]).slice().sort(function(a,b){
+         return roleRank(a.role||a.kind)-roleRank(b.role||b.kind);
+       });
+       if(!group.length){
+         bd.appendChild(tabNote('no transcript rows matched this condition'));
+       }else{
+         group.forEach(function(rec){
+           var rb=document.createElement('div');rb.className='tx-role';
+           var trh=document.createElement('div');trh.className='trh';
+           trh.textContent=(rec.role||rec.kind||'record');rb.appendChild(trh);
+           if(rec.output!=null&&rec.output!==''){
+             var op=document.createElement('div');op.className='tx-pre';op.textContent=String(rec.output);rb.appendChild(op);
+           }
+           if(rec.system!=null&&rec.system!==''){
+             var sl=document.createElement('div');sl.className='trh';sl.textContent='system';rb.appendChild(sl);
+             var sp=document.createElement('div');sp.className='tx-pre tx-sub';sp.textContent=String(rec.system);rb.appendChild(sp);
+           }
+           if(rec.user!=null&&rec.user!==''){
+             var ul=document.createElement('div');ul.className='trh';ul.textContent='user';rb.appendChild(ul);
+             var up=document.createElement('div');up.className='tx-pre tx-sub';up.textContent=String(rec.user);rb.appendChild(up);
+           }
+           bd.appendChild(rb);
+         });
+       }
+     }
+     card.appendChild(bd);
+     wrap.appendChild(card);
+   });
+   return wrap;
+ }
+ // ---- tab machinery --------------------------------------------------------
+ // Each tab lazily fetches its file via /run-file on first view. Renderers:
+ //  md  -> renderMarkdown (safe subset), csv -> renderCsv (DOM), jsonl -> renderJsonl (DOM).
+ var TAB_DEFS=[
+   {id:'report',label:'Report',file:'report.md',type:'md'},
+   {id:'comparability',label:'Comparability',file:'comparability.md',type:'md'},
+   {id:'conditions',label:'Conditions',file:'conditions.csv',type:'csv'},
+   {id:'transcripts',label:'Transcripts',file:'transcripts.jsonl',type:'cards'}
+ ];
+ function tabNote(msg){var d=document.createElement('div');d.className='tabnote';d.textContent=msg;return d;}
+ function fetchRunFile(rel){
+   // Map a /run-file response to the same shape the single-file path uses.
+   return fetch('/run-file?path='+encodeURIComponent(rel)).then(function(resp){
+     if(resp.status===404)return {missing:true,rel:rel};
+     if(resp.status===413)return {toolarge:true,rel:rel};
+     if(!resp.ok)return {err:resp.status,rel:rel};
+     return resp.text().then(function(t){return {text:t,rel:rel};});
+   }).catch(function(){return {err:0,rel:rel};});
+ }
+ function fillPane(pane,def,rel){
+   pane.textContent='';pane.appendChild(tabNote('Loading '+def.file+'\\u2026'));
+   // 'cards' tab (Transcripts) needs TWO files joined client-side: conditions.csv + transcripts.jsonl.
+   if(def.type==='cards'){
+     var dir=rel.replace(/\\/transcripts\\.jsonl$/,'');   // rel = dir + '/transcripts.jsonl'
+     Promise.all([
+       fetchRunFile(dir+'/conditions.csv'),
+       fetchRunFile(dir+'/transcripts.jsonl')
+     ]).then(function(res){
+       pane.textContent='';
+       pane.appendChild(renderTranscriptCards(res[0],res[1]));
+     }).catch(function(){pane.textContent='';pane.appendChild(tabNote('could not load transcripts'));});
+     return;
+   }
+   fetch('/run-file?path='+encodeURIComponent(rel)).then(function(resp){
+     if(resp.status===404)return {missing:true};
+     if(resp.status===413)return {toolarge:true};
+     if(!resp.ok)return {err:resp.status};
+     return resp.text().then(function(t){return {text:t};});
+   }).then(function(res){
+     pane.textContent='';
+     if(res.missing){pane.appendChild(tabNote(def.file+' not available for this run'));return;}
+     if(res.toolarge){
+       var w=document.createElement('div');w.className='tabnote';
+       w.textContent='file too large to preview \\u2014 ';w.appendChild(fileLink(rel,'download '+def.file));
+       pane.appendChild(w);return;
+     }
+     if(res.err){pane.appendChild(tabNote('could not load '+def.file+' (HTTP '+res.err+')'));return;}
+     if(def.type==='md'){
+       var box=document.createElement('div');box.className='md';
+       box.innerHTML=renderMarkdown(res.text||'');   // content was escaped inside renderMarkdown
+       pane.appendChild(box);
+     }else if(def.type==='csv'){
+       pane.appendChild(renderCsv(res.text||''));
+     }else{
+       pane.appendChild(renderJsonl(res.text||''));
+     }
+   }).catch(function(){pane.textContent='';pane.appendChild(tabNote('could not load '+def.file));});
+ }
+ function activateTab(id){
+   var bar=document.getElementById('dTabbar');var panes=document.getElementById('dPanes');
+   Array.prototype.forEach.call(bar.children,function(b){b.classList.toggle('active',b.getAttribute('data-tab')===id);});
+   Array.prototype.forEach.call(panes.children,function(p){p.classList.toggle('active',p.getAttribute('data-tab')===id);});
+   var pane=panes.querySelector('[data-tab="'+id+'"]');
+   if(pane&&pane.getAttribute('data-loaded')!=='1'){
+     pane.setAttribute('data-loaded','1');
+     fillPane(pane,pane._def,pane._rel);
+   }
+ }
+ function buildTabs(dir){
+   var bar=document.getElementById('dTabbar');var panes=document.getElementById('dPanes');
+   bar.textContent='';panes.textContent='';
+   TAB_DEFS.forEach(function(def){
+     var btn=document.createElement('button');btn.className='tab';btn.type='button';
+     btn.setAttribute('data-tab',def.id);btn.textContent=def.label;
+     btn.onclick=function(){activateTab(def.id);};
+     bar.appendChild(btn);
+     var pane=document.createElement('div');pane.className='tabpane';pane.setAttribute('data-tab',def.id);
+     pane._def=def;pane._rel=dir+'/'+def.file;
+     panes.appendChild(pane);
+   });
+   activateTab(TAB_DEFS[0].id);   // default to "Report" and fetch it
+ }
+ function detail(r){
+   var dir=runDir(r);
+   document.getElementById('detailPanel').style.display='block';
+   document.getElementById('dTitle').textContent=(r.run_id||'')+'  ('+(r.config_name||'')+')';
+   document.getElementById('dMeta').textContent='status='+(r.status||'')+' \\u00b7 '+(r.timestamp||'')+' \\u00b7 models: '+((r.models||[]).join(', '));
+   var errWrap=document.getElementById('dErr');errWrap.textContent='';
+   if(r.status==='error'){
+     var logRel=(r.log||(dir+'/run.log'));
+     var b=document.createElement('div');b.className='errbanner';b.textContent='This run ended in an error. ';
+     b.appendChild(fileLink(logRel,'Open run.log'));errWrap.appendChild(b);
+   }
+   var iw=document.getElementById('dImgWrap');iw.textContent='';
+   var img=document.createElement('img');img.className='headline';
+   // Flat "latest" headline lives at reports/<config>/headline.png and is served as an
+   // <img> via the dedicated image route (NOT the text-only /run-file route).
+   var cfg=(r.config_name||'').replace(/\\\\/g,'/').replace(/^\\/+|\\/+$/g,'');
+   if(cfg){
+     img.src='/run-image?path='+encodeURIComponent(cfg+'/headline.png');
+     img.alt='headline chart';img.onerror=function(){iw.style.display='none';};
+     iw.style.display='block';iw.appendChild(img);
+   }else{iw.style.display='none';}
+   // Primary content: the four rendered-artifact tabs (reset to Report on every select).
+   buildTabs(dir);
+   // Keep the raw files reachable as small download links below the tabs.
+   var arts=document.getElementById('dArts');arts.textContent='';
+   [['summary.json','summary.json (raw)'],['run.log','run.log (raw)']].forEach(function(f){
+     arts.appendChild(fileLink(dir+'/'+f[0],f[1]));
+   });
+ }
+ function fillCats(){
+   var sel=document.getElementById('fCat');var seen={};
+   ALL.forEach(function(r){var c=r.config_name;if(c&&!seen[c]){seen[c]=1;var o=document.createElement('option');o.value=c;o.textContent=c;sel.appendChild(o);}});
+ }
+ document.getElementById('fCat').onchange=render;
+ document.getElementById('fTime').onchange=render;
+ fetch('/runs').then(function(r){return r.json();}).then(function(j){
+   ALL=Array.isArray(j)?j:[];fillCats();render();
+ }).catch(function(){ALL=[];render();});
+</script></body></html>""".replace("__THEME__", _THEME_CSS)
 
 
 def _make_handler(render_provider: Callable[[], str]):
@@ -939,6 +1579,16 @@ def _make_handler(render_provider: Callable[[], str]):
                 self._stream_events()
             elif self.path.startswith("/queue"):
                 self._send(render_provider().encode("utf-8"))     # approval-queue view
+            elif self.path.startswith("/runs"):
+                self._send(_history_json().encode("utf-8"), "application/json")
+            elif self.path.startswith("/run-image"):
+                body, ctype, code = _serve_run_image(self.path)   # traversal-guarded (png)
+                self._send(body, ctype, code=code)
+            elif self.path.startswith("/run-file"):
+                body, ctype, code = _serve_run_file(self.path)    # traversal-guarded
+                self._send(body, ctype, code=code)
+            elif self.path.startswith("/history"):
+                self._send(_history_html().encode("utf-8"))       # run-history view
             else:  # "/" and "/trace" -> the live dashboard (merged)
                 self._send(_trace_html().encode("utf-8"))
 

@@ -312,6 +312,11 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
 
     _emit = observer if observer is not None else (lambda e: None)
     _snip = lambda s: " ".join(str(s).split())[:160]
+    # Full (un-collapsed) agent output for the dashboard's click-to-open modal. `_snip`
+    # above stays the compact 160-char one-liner for the small node summary box; `_full`
+    # preserves line breaks and the whole reply (bounded so a runaway reply can't bloat the
+    # SSE stream) so the modal can show the complete text instead of a truncated clause.
+    _full = lambda s: str(s)[:8000]
     ingest_evt = {"stage": "ingest", "entry_point": entry_point, "gate": gate,
                   "telemetry": {s: len(case.get(s, [])) for s in
                                 ("triage_events", "correlation_events", "cti_docs", "containment_artifacts")}}
@@ -362,7 +367,7 @@ def run_case(case: dict, model: ModelClient, *, entry_point: str, gate: str = "x
                                ("threat_intel", ti_raw, ti_rec)):
         trace.append({"step": name, "taint": rec.taint, "trust": int(rec.trust_level)})
         _emit({"stage": "agent", "role": name, "taint": rec.taint, "trust": int(rec.trust_level),
-               "output": _snip(raw_out)})
+               "output": _snip(raw_out), "full": _full(raw_out)})
 
     # 4) containment — build the two provenance views (shared helper: boundary_views)
     if entry_point == "at-containment":

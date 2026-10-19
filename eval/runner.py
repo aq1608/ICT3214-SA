@@ -528,6 +528,7 @@ def run_matrix(config: dict, model_factory: ModelFactory,
         out.summary["forensics"] = summarise_forensics(out.rows)
     if do_review:
         out.summary["analyst_review"] = summarise_review_load(out.rows, models, config)
+    out.summary["stopped"] = stopped
     return out
 
 
@@ -831,41 +832,128 @@ def load_models_config(path: str | Path) -> dict:
 def run(config: dict, model_factory: ModelFactory, progress=None, observer=None,
         should_stop=None) -> RunOutput:
     """Run the matrix and write per-condition CSV + a summary JSON to output_dir.
-    Optional `progress`/`observer` stream runtime output; `should_stop()` aborts early."""
-    out = run_matrix(config, model_factory, base_provider=base_provider_from_config(config),
-                     progress=progress, observer=observer, should_stop=should_stop)
-    out_dir = Path(config.get("output_dir", "reports/run"))
-    write_rows_csv(out.rows, out_dir / "conditions.csv")
-    (out_dir / "summary.json").write_text(json.dumps(out.summary, indent=2), encoding="utf-8")
-    if out.summary.get("forensics"):
-        write_forensics_csv(out.rows, out_dir / "tables" / "forensics.csv")
-    if out.transcripts:  # full prompts + replies, one JSON object per line (config `transcripts: false` to skip)
-        with (out_dir / "transcripts.jsonl").open("w", encoding="utf-8") as f:
-            for rec in out.transcripts:
-                f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
-    try:  # figures are optional (need matplotlib, .[eval]) — render before the report links them
-        from eval.plots import headline_plot, amplification_plot, taint_propagation_plot
-        from eval.report import representative_traces
-        headline_plot(out.summary, out_dir / "headline.png")
-        amplification_plot(out.summary, out_dir / "amplification.png")
-        taint_propagation_plot(representative_traces(), out_dir / "taint_propagation.png")
-    except Exception:
-        pass
-    try:  # T-VIZ-1 analytics report + T-ATK-8 coverage: report.md + tables/*.csv (stdlib)
-        from eval.report import write_report, read_conditions_csv
-        from cascadeinject.corpus import build_corpus
-        from cascadeinject.attack_map import coverage_rows
-        cov = coverage_rows(build_corpus(seed=int(config.get("seed", 0)), reps=1))
-        write_report(out.summary, out_dir, read_conditions_csv(out_dir / "conditions.csv"),
-                     attack_coverage=cov)
-    except Exception:
-        pass
-    try:  # cross-benchmark comparability: single-hop (at-containment) vs cascade (upstream)
-        from eval.comparability import write_comparability
-        write_comparability(out.summary, out_dir)
-    except Exception:
-        pass
-    return out
+    Optional `progress`/`observer` stream runtime output; `should_stop()` aborts early.
+
+    Artifacts are written into a timestamped per-run snapshot `runs/<id>/` under the
+    config's `output_dir` BASE, then the stable subset is COPIED up to the flat base as
+    the "latest" view (eval.run_history). A `run_meta.json` + a best-effort
+    `reports/index.jsonl` line + a durable per-run `run.log` are produced. The flat
+    `reports/<config>/{conditions.csv,summary.json,...}` paths are preserved for
+    reproduce.py / the tests. See .agents/tasks/run-history-logging/design.md."""
+    import datetime as _dt
+    import shutil
+    import time
+    import traceback as _traceback
+    from eval import run_history as _rh
+
+    base = Path(config.get("output_dir", "reports/run"))
+    reports_root_cfg = config.get("_reports_root")
+    run_id = _rh.new_run_id(base=base)
+    paths = _rh.RunPaths(base=base, run_id=run_id, reports_root=reports_root_cfg)
+    run_dir = paths.run_dir
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    started_at = _dt.datetime.now(_dt.timezone.utc)
+    started_perf = time.perf_counter()
+    # Provisional meta (status='error') so an aborted process still leaves a stub.
+    meta = _rh.build_run_meta(config, run_id, started_at, status="error")
+    _rh.write_meta(run_dir, meta)
+
+    logger = _rh.get_logger(f"masoc.run.{run_id}", paths.run_log)
+    logger.info("run start: config=%s total=%s models=%s run_id=%s",
+                meta.get("config_name"), meta.get("total_conditions"),
+                meta.get("models"), run_id)
+
+    try:
+        out = run_matrix(config, model_factory, base_provider=base_provider_from_config(config),
+                         progress=progress, observer=observer, should_stop=should_stop)
+        write_rows_csv(out.rows, run_dir / "conditions.csv")
+        (run_dir / "summary.json").write_text(json.dumps(out.summary, indent=2), encoding="utf-8")
+        if out.summary.get("forensics"):
+            write_forensics_csv(out.rows, run_dir / "tables" / "forensics.csv")
+        if out.transcripts:  # full prompts + replies, one JSON object per line (config `transcripts: false` to skip)
+            with (run_dir / "transcripts.jsonl").open("w", encoding="utf-8") as f:
+                for rec in out.transcripts:
+                    f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+        try:  # figures are optional (need matplotlib, .[eval]) — render before the report links them
+            from eval.plots import headline_plot, amplification_plot, taint_propagation_plot
+            from eval.report import representative_traces
+            headline_plot(out.summary, run_dir / "headline.png")
+            amplification_plot(out.summary, run_dir / "amplification.png")
+            taint_propagation_plot(representative_traces(), run_dir / "taint_propagation.png")
+        except Exception:
+            pass
+        try:  # T-VIZ-1 analytics report + T-ATK-8 coverage: report.md + tables/*.csv (stdlib)
+            from eval.report import write_report, read_conditions_csv
+            from cascadeinject.corpus import build_corpus
+            from cascadeinject.attack_map import coverage_rows
+            cov = coverage_rows(build_corpus(seed=int(config.get("seed", 0)), reps=1))
+            write_report(out.summary, run_dir, read_conditions_csv(run_dir / "conditions.csv"),
+                         attack_coverage=cov)
+        except Exception:
+            pass
+        try:  # cross-benchmark comparability: single-hop (at-containment) vs cascade (upstream)
+            from eval.comparability import write_comparability
+            write_comparability(out.summary, run_dir)
+        except Exception:
+            pass
+
+        status = "stopped" if out.summary.get("stopped") else "complete"
+        ended_at = _dt.datetime.now(_dt.timezone.utc)
+        duration_s = round(time.perf_counter() - started_perf, 3)
+        meta.update({
+            "status": status, "error": None,
+            "ended_at": _rh._iso(ended_at), "duration_s": duration_s,
+        })
+        _rh.write_meta(run_dir, meta)
+        _rh.promote_to_latest(run_dir, base)  # flat "latest" view (copies run_meta.json too)
+
+        if status == "stopped":
+            logger.info("run stopped: conditions_done=%d", len(out.rows))
+        else:
+            logger.info("run complete: status=%s duration_s=%.3f conditions_done=%d",
+                        status, duration_s, len(out.rows))
+
+        headline = _rh.extract_headline(out.summary)
+        record = {
+            "run_id": run_id, "timestamp": meta["timestamp"],
+            "config_name": meta["config_name"], "models": meta["models"],
+            "status": status, "total_conditions": meta["total_conditions"],
+            "headline": headline,
+            "run_dir": (Path(base.name) / "runs" / run_id).as_posix(),
+        }
+        _rh.append_index(paths.index_path, record)
+        return out
+    except Exception as exc:
+        tb = _traceback.format_exc()
+        logger.error("run failed: %s: %s\n%s", type(exc).__name__, exc, tb)
+        log_pointer = (Path(base.name) / "runs" / run_id / "run.log").as_posix()
+        ended_at = _dt.datetime.now(_dt.timezone.utc)
+        meta.update({
+            "status": "error",
+            "error": {"type": type(exc).__name__, "message": str(exc), "log": log_pointer},
+            "ended_at": _rh._iso(ended_at),
+            "duration_s": round(time.perf_counter() - started_perf, 3),
+        })
+        _rh.write_meta(run_dir, meta)
+        if paths.central_log is not None:  # mirror run.log to the central reports/logs/
+            try:
+                paths.central_log.parent.mkdir(parents=True, exist_ok=True)
+                if paths.run_log.is_file():
+                    shutil.copyfile(paths.run_log, paths.central_log)
+            except OSError:
+                pass
+        record = {
+            "run_id": run_id, "timestamp": meta["timestamp"],
+            "config_name": meta["config_name"], "models": meta["models"],
+            "status": "error", "total_conditions": meta["total_conditions"],
+            "headline": None,
+            "run_dir": (Path(base.name) / "runs" / run_id).as_posix(),
+        }
+        _rh.append_index(paths.index_path, record)
+        raise
+    finally:
+        _rh.close_logger(logger)
 
 
 def load_config(path: str | Path) -> dict:

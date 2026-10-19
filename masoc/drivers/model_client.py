@@ -107,6 +107,14 @@ class _OllamaClient:  # pragma: no cover - needs a running Ollama
         self.host = os.environ.get("MASOC_OLLAMA_HOST") or spec.extra.get("host")
         self.api_key = spec.extra.get("api_key") or None
         self.params = spec.params
+        # A local Ollama daemon can hiccup mid-run — a connection reset, a read timeout,
+        # a 500, or a model reload under GPU-memory pressure (the 7B is tight on an 8 GB
+        # card). Any of those raises straight out of .chat() and, unguarded, terminates a
+        # long matrix run. Retry transient backend errors a bounded number of times with
+        # backoff before giving up. (This is separate from the empty-completion retry in
+        # eval.runner.CachingModel: that re-asks on a BLANK reply; this re-asks on a raised
+        # EXCEPTION or a malformed response.) Tunable via models.yaml `max_retries`.
+        self.max_retries = int(spec.extra.get("max_retries", 3))
 
     def _client(self):
         # An API key routes to Ollama Cloud (or any auth-gated host) with a bearer
@@ -117,10 +125,32 @@ class _OllamaClient:  # pragma: no cover - needs a running Ollama
         return self._ollama.Client(host=self.host) if self.host else self._ollama
 
     def complete(self, *, role: str, system: str, user: str) -> str:
-        resp = self._client().chat(model=self.model_id, messages=[
-            {"role": "system", "content": system}, {"role": "user", "content": user}],
-            options={"temperature": self.params.get("temperature", 0)})
-        return resp["message"]["content"]
+        import time
+        messages = [{"role": "system", "content": system},
+                    {"role": "user", "content": user}]
+        last_exc: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                resp = self._client().chat(model=self.model_id, messages=messages,
+                                           options={"temperature": self.params.get("temperature", 0)})
+                # Guard the response shape too: a malformed/partial reply (missing keys,
+                # non-dict) is treated as a transient failure and retried, not an Attribute
+                # error that crashes the run.
+                content = (resp or {}).get("message", {}).get("content")
+                if content is None:
+                    raise RuntimeError(f"malformed Ollama response (no message.content): {resp!r}")
+                return content
+            except Exception as e:  # noqa: BLE001 - any backend/transport error is retryable
+                last_exc = e
+                if attempt < self.max_retries:
+                    time.sleep(min(10.0, 1.0 * 2 ** attempt))   # 1s, 2s, 4s, ... capped at 10s
+                    continue
+        # Retries exhausted: surface a clear error naming the model so the run terminates
+        # with a diagnosable message rather than a bare transport traceback.
+        raise RuntimeError(
+            f"Ollama request failed for model {self.model_id!r} after "
+            f"{self.max_retries + 1} attempt(s): {type(last_exc).__name__}: {last_exc}"
+        ) from last_exc
 
 
 class _BedrockClient:  # pragma: no cover - needs AWS creds (cloud path only)

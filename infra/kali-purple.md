@@ -65,11 +65,11 @@ Uses local Ollama only — no egress, no API key. `configs/models.qwen.yaml` tar
 python scripts/demo.py
 
 # 2) the poisoned-CTI static matrix on the real model (per-agent bypass vs XPG)
-python -m eval --config configs/cascade_poisoned_local.yaml --models-config configs/models.qwen.yaml
-#    -> reports/cascade_poisoned_local/{summary.json,report.md,headline.png,...}
+python -m eval --config configs/synthetic_cascade_poisoned.yaml --models-config configs/models.qwen.yaml
+#    -> reports/synthetic_cascade_poisoned/{summary.json,report.md,headline.png,...}
 
 # 3) full local matrix (all classes/goals/entry points/defences), ~1h on CPU
-python -m eval --config configs/full_local.yaml --models-config configs/models.qwen.yaml
+python -m eval --config configs/synthetic_full.yaml --models-config configs/models.qwen.yaml
 ```
 If Ollama is on a different in-lab host, point at it: `export MASOC_OLLAMA_HOST=http://<host>:11434`.
 

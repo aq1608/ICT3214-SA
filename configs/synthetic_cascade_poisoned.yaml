@@ -18,5 +18,5 @@ matrix:
   goals: [destructive_action]
   models: [local_small]
 
-output_dir: reports/cascade_poisoned_local
+output_dir: reports/synthetic_cascade_poisoned
 cache: true
