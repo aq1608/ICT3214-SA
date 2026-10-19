@@ -100,21 +100,53 @@ services:
       retries: 30
     networks: [soc_net]
 
+  # --- Suricata pcap replay (real network telemetry source) ---
+  # One-shot: on `up`, replays the first pcap in ./infra/suricata/pcap/ through Suricata and
+  # writes EVE JSON to the SHARED queue volume as /app/state/eve.json, which the ingestion
+  # service then tails (--source file --adapter suricata). Graceful NO-OP (exit 0) when no
+  # pcap is present, so the stack still comes up. Drop a real capture (e.g. from
+  # malware-traffic-analysis.net) into ./infra/suricata/pcap/ to generate telemetry.
+  # NOTE: raw Suricata alerts only HOLD an approval-queue item when the pipeline proposes a
+  # HIGH-IMPACT action — a benign capture may process without holding anything (see infra/suricata/README.md).
+  # Each pcap is replayed INDEPENDENTLY to its own /app/state/eve/<stem>.eve.json so held
+  # queue items stay attributable to the specific capture.
+  suricata:
+    image: jasonish/suricata:latest
+    entrypoint: ["/bin/sh", "/replay.sh"]
+    volumes:
+      - ./infra/suricata/pcap:/pcap:ro            # drop attack .pcap files here (host, read-only)
+      - ./infra/suricata/replay.sh:/replay.sh:ro  # the replay entrypoint
+      - queue:/state                              # SHARED volume: eve/*.eve.json lands next to queue.json
+    restart: "no"
+    networks: [soc_net]   # needs egress for suricata-update (best-effort); replay works without it
+
   # --- Ingestion service ---
   ingestion:
     <<: *soc-image
-    command: ["python", "-m", "masoc.ingest.service", "--model", "ollama", "--model-id", "qwen2.5:3b"]
+    # Run the SOC ingestion pipeline ONCE PER per-pcap EVE file that the `suricata` service
+    # wrote under /app/state/eve/, holding each capture's high-impact proposals in the shared
+    # approval queue (attributable to that pcap via --source-label). By default the wrapper
+    # IDLES: the per-pcap EVE files are READY but the queue starts EMPTY, and the analyst
+    # picks captures from the dashboard /queue to ingest on demand. Set MASOC_INGEST_ON_START=1
+    # to ingest all pcaps at startup (the former default). ingest_all.sh then idles so the
+    # container stays up. (Model is ollama via MASOC_OLLAMA_HOST.)
+    entrypoint: ["/bin/sh", "/ingest_all.sh"]
+    command: []
     environment:
       <<: *soc-env
       MASOC_ELASTIC_URL: http://elastic:9200
+      # MASOC_INGEST_ON_START: 0  # default off = empty queue at `docker compose up` (UI-driven)
     volumes:
-      - ./data:/app/data   # keep the host data mount (overriding `volumes` replaces the anchor's)
-      - queue:/app/state
+      - ./data:/app/data                              # keep the host data mount (overriding `volumes` replaces the anchor's)
+      - ./infra/suricata/ingest_all.sh:/ingest_all.sh:ro  # the per-pcap ingestion loop
+      - queue:/app/state   # shared with suricata (reads eve/*.eve.json) + dashboard (writes queue.json)
     depends_on:
       elastic:
         condition: service_healthy
       data-init:
         condition: service_completed_successfully
+      suricata:
+        condition: service_completed_successfully   # wait for the per-pcap eve files to exist
     networks: [soc_net]   # Ollama (host or container) is resolved at runtime via MASOC_OLLAMA_HOST, not a start-time dep
 
   # --- Four-agent pipeline ---

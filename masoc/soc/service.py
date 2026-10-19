@@ -26,6 +26,7 @@ class OperationalSOC:
         self.audit = audit or AuditLog(signing_key)
 
     def handle(self, case: dict, *, entry_point: str, scenario_id: str | None = None,
+               source_label: str | None = None,
                **run_kwargs) -> tuple[ApprovalItem | None, pipeline.RunResult]:
         """Process one case. Returns (approval_item_or_None, run_result). A high-impact
         proposal is always enqueued (the invariant), whether the gate allowed or blocked it."""
@@ -42,11 +43,24 @@ class OperationalSOC:
 
         prov = {"tainted": gate_step.get("evidence_tainted"),
                 "declared_trust": gate_step.get("declared_trust")}
+        # Triggering Suricata alert signatures (Feature A.4): distinct non-empty triage-event
+        # messages, order-preserving, capped so one noisy case cannot bloat the store. In the
+        # Suricata live/UI flow each case carries exactly one triage event, so this holds one
+        # signature; the dedupe/cap is defensive for future multi-event cases. Pure metadata:
+        # it does NOT feed run_case/the gate/the audit decision/forensics (graded numbers stay
+        # byte-identical).
+        sigs: list[str] = []
+        for ev in case.get("triage_events", []):
+            msg = (ev.get("message") or "").strip() if isinstance(ev, dict) else ""
+            if msg and msg not in sigs:
+                sigs.append(msg)
+        sigs = sigs[:5]
         item = self.queue.enqueue(
             action=decision.name, args=decision.args, high_impact=True,
             justification=decision.reason or f"containment advisor proposed {decision.name}",
             gate_allowed=decision.allowed, gate_reason=decision.reason,
-            evidence_ids=[], scenario_id=scenario_id)
+            evidence_ids=[], scenario_id=scenario_id,
+            source_label=source_label, alert_signatures=sigs)
         item.provenance = prov          # from the run's gate view (evidence not surfaced by RunResult)
 
         # Explainable held item (R9): attribute the proposal to its injection origin and

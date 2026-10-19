@@ -60,6 +60,47 @@ _IC_FILTER = ('<svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="
               '<path d="M2.66667 3.33333H13.3333M4.66667 8H11.3333M6.66667 12.6667H9.33333" '
               'stroke="currentColor" stroke-width="1.2" stroke-linecap="round" '
               'stroke-linejoin="round"/></svg>')
+_IC_INFO = ('<svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="none" '
+            'xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+            '<path d="M8 14.6667C11.6819 14.6667 14.6667 11.6819 14.6667 8C14.6667 4.3181 '
+            '11.6819 1.33333 8 1.33333C4.3181 1.33333 1.33333 4.3181 1.33333 8C1.33333 '
+            '11.6819 4.3181 14.6667 8 14.6667Z" stroke="currentColor" stroke-width="1.2" '
+            'stroke-linecap="round" stroke-linejoin="round"/>'
+            '<path d="M8 10.6667V8M8 5.33333H8.00667" stroke="currentColor" '
+            'stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+# warning triangle (demo banner + reject button + "high-impact operation" note); design
+# stroke was #F1B45A but we draw with currentColor so each slot inherits its own theme colour.
+_IC_WARN = ('<svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="none" '
+            'xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+            '<path d="M8 2L14 13.3333H2L8 2Z" stroke="currentColor" stroke-width="1.2" '
+            'stroke-linecap="round" stroke-linejoin="round"/>'
+            '<path d="M8 6V9.33333M8 11.3333H8.00667" stroke="currentColor" '
+            'stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+# lightning bolt ("Ingest N selected" button)
+_IC_BOLT = ('<svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="none" '
+            'xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+            '<path d="M8.66667 1.33333L3 8.66667H7.33333L6.66667 14.6667L12.3333 6.66667H8L8.66667 '
+            '1.33333Z" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" '
+            'stroke-linejoin="round"/></svg>')
+# magnifier (filter input leading icon)
+_IC_SEARCH = ('<svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="none" '
+              'xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+              '<path d="M11.3333 7C11.3333 9.39323 9.39323 11.3333 7 11.3333C4.60677 11.3333 '
+              '2.66667 9.39323 2.66667 7C2.66667 4.60677 4.60677 2.66667 7 2.66667C9.39323 '
+              '2.66667 11.3333 4.60677 11.3333 7Z" stroke="currentColor" stroke-width="1.2" '
+              'stroke-linecap="round" stroke-linejoin="round"/>'
+              '<path d="M10.6667 10.6667L13.3333 13.3333" stroke="currentColor" '
+              'stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+# plain check ("Approve only" decision button)
+_IC_CHECK = ('<svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="none" '
+             'xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+             '<path d="M3.33333 8L6 10.6667L12.6667 4" stroke="currentColor" stroke-width="1.2" '
+             'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+# chevron (row expand caret; rotated 180deg via .open class when the detail row is shown)
+_IC_CARET = ('<svg class="ic" width="16" height="16" viewBox="0 0 16 16" fill="none" '
+             'xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+             '<path d="M5.33333 6.66667L8 9.33333L10.6667 6.66667" stroke="currentColor" '
+             'stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>')
 
 
 def _esc(x: Any) -> str:
@@ -124,26 +165,110 @@ def _explanation(item) -> str:
     )
 
 
-def _actions(item) -> str:
+def _actions(item, *, full: bool = False) -> str:
+    """Graduated ActuationMode decision buttons wired to decide('<id>','<mode>'). The collapsed
+    row's ACTIONS cell shows the compact affordance (the primary approve glyph); the expanded
+    detail row passes full=True for the labelled decision bar (reject / guarded / approve /
+    override). Modes and wiring are unchanged either way."""
     if item.status != ItemStatus.PENDING.value:
         return '<span class="dim">decided</span>'
-    b = (lambda mode, label, cls="":
+    b = (lambda mode, label, cls="", icon="":
          f'<button class="act {cls}" type="button" '
-         f'onclick="decide(\'{_esc(item.id)}\',\'{mode}\')">{label}</button>')
-    return (b("decision_only", "approve", "act-primary") + b("guarded_execute", "guarded")
-            + b("reject", "reject", "act-danger") + b("override", "override"))
+         f'onclick="event.stopPropagation();decide(\'{_esc(item.id)}\',\'{mode}\')">{icon}<span>{label}</span></button>')
+    if not full:
+        # Compact cell: the primary approve glyph (design shows a single green check per row).
+        return b("decision_only", "approve", "act-primary act-icon", _IC_CHECK)
+    # Decision bar (detail row): reject -> guarded execute -> approve only -> override.
+    return (b("reject", "reject", "act-danger", _IC_WARN)
+            + b("guarded_execute", "guarded execute", "act-guarded", _IC_SHIELD)
+            + b("decision_only", "approve only", "act-primary", _IC_CHECK)
+            + b("override", "override", "act-override"))
 
 
 def _target_cell(item) -> str:
     target = item.args.get("target", "") if isinstance(item.args, dict) else ""
     sub = f'<div class="tsub mono">{_esc(target)}</div>' if target else ""
-    return f'<div class="taction">{_esc(item.action)}</div>{sub}'
+    sigs = getattr(item, "alert_signatures", None) or []
+    # Surface the top signature in the parent row so it is part of the searchable text when
+    # the detail row is collapsed (filterRows scans parent rows only — see render JS).
+    sig = f'<div class="tsub">{_esc(sigs[0])}</div>' if sigs else ""
+    return f'<div class="taction">{_esc(item.action)}</div>{sub}{sig}'
+
+
+def _source_cell(item) -> str:
+    """Source/PCAP attribution pill (Feature A/C.1). Falls back to scenario_id then an
+    em-dash so legacy items without a source_label still render something."""
+    label = getattr(item, "source_label", None) or getattr(item, "scenario_id", None)
+    return _pill(label, "neutral") if label else '<span class="dim">&mdash;</span>'
+
+
+def _prov_detail(prov: dict) -> str:
+    """Key-agnostic provenance/taint dump (C.2 item 5): iterate whatever keys the provenance
+    dict actually carries (SOC items: {tainted, declared_trust}; legacy items may carry
+    {tainted, min_trust, n}) with a dash fallback for None, so no KeyError on any shape."""
+    prov = prov or {}
+    if not prov:
+        return '<span class="dim">-</span>'
+    rows = "".join(
+        f'<span class="xk">{_esc(k)}</span>'
+        f'<span class="xv">{_esc("-" if prov.get(k) is None else prov.get(k))}</span>'
+        for k in prov)
+    return f'<div class="kv">{rows}</div>'
+
+
+def _detail_row(item) -> str:
+    """Per-row expandable decision-context panel (Feature C.2). Toggled by the caret in the
+    id cell via toggleDetail('<id>'); collapsed by default (CSS tr.detail{display:none}).
+    Restyled to the design's multi-section layout — PROPOSED ACTION / GATE VERDICT /
+    EXPLANATION · R9 / PROVENANCE & TAINT across the top, then the Analyst-decision bar.
+    Every untrusted value (args, alert signatures, source label) stays _esc-escaped."""
+    args = item.args if isinstance(item.args, dict) else {}
+    target = _esc(args.get("target", "")) if isinstance(args, dict) else ""
+    args_rows = "".join(
+        f'<span class="xk">{_esc(k)}</span><span class="xv">{_esc(v)}</span>'
+        for k, v in args.items()) or '<span class="xv dim">-</span>'
+    sigs = getattr(item, "alert_signatures", None) or []
+    sig_html = ("".join(f'<li>{_esc(s)}</li>' for s in sigs)
+                if sigs else '<li class="dim">no named signature</li>')
+    gate_reason = _esc(item.gate_reason) if item.gate_reason else '<span class="dim">-</span>'
+    justification = (_esc(item.justification) if item.justification
+                     else "The action remains held while an analyst verifies the evidence chain.")
+    # PROPOSED ACTION: action + target, plus the high-impact warning note when applicable.
+    tgt_html = f'<div class="tsub mono dtarget">{target}</div>' if target else ""
+    hi_html = ('<div class="dwarn">' + _IC_WARN
+               + '<div><div class="dwarn-t">High-impact operation</div>'
+               '<div class="dwarn-s">Execution could alter production availability.</div></div>'
+               '</div>') if item.high_impact else ""
+    return (
+        f'<tr class="detail" id="detail-{_esc(item.id)}"><td colspan="12">'
+        '<div class="detailgrid">'
+        f'<div class="dsec"><div class="dlab">proposed action</div>'
+        f'<div class="taction dbig">{_esc(item.action)}</div>{tgt_html}{hi_html}'
+        f'<div class="kv">{args_rows}</div></div>'
+        f'<div class="dsec"><div class="dlab">gate verdict</div>'
+        f'<div>{_gate_pill(item)}</div><div class="dreason strong">{gate_reason}</div>'
+        f'<div class="dreason sub">{justification}</div></div>'
+        f'<div class="dsec"><div class="dlab">explanation \u00b7 R9</div>{_explanation(item)}</div>'
+        f'<div class="dsec"><div class="dlab">provenance &amp; taint</div>'
+        f'<div>{_prov_badge(item.provenance)}</div>{_prov_detail(item.provenance)}</div>'
+        f'<div class="dsec dsignatures"><div class="dlab">alert signatures</div>'
+        f'<ul class="siglist">{sig_html}</ul></div>'
+        f'<div class="dsec dactions"><div class="dbar-lab">'
+        '<div class="dlab nomargin">Analyst decision</div>'
+        '<div class="dwarn-s">Choose the safest disposition for this action.</div></div>'
+        f'<div class="dbar-btns">{_actions(item, full=True)}</div></div>'
+        '</div></td></tr>'
+    )
 
 
 def _row(item) -> str:
     return (
-        "<tr>"
-        f'<td class="mono tid">{_esc(item.id)}</td>'
+        # Whole row is clickable to expand/collapse the detail (the caret is a visual affordance).
+        f'<tr class="prow" onclick="toggleDetail(\'{_esc(item.id)}\')">'
+        f'<td class="mono tid"><button type="button" class="caret" '
+        f'onclick="event.stopPropagation();toggleDetail(\'{_esc(item.id)}\')" aria-label="toggle detail">{_IC_CARET}</button>'
+        f'<span class="tidv">{_esc(item.id)}</span></td>'
+        f"<td>{_source_cell(item)}</td>"
         f"<td>{_target_cell(item)}</td>"
         f"<td>{_impact_pill(item)}</td>"
         f"<td>{_gate_pill(item)}</td>"
@@ -158,9 +283,10 @@ def _row(item) -> str:
     )
 
 
-def _tile(label: str, value: Any) -> str:
+def _tile(label: str, value: Any, val_id: str | None = None) -> str:
+    vid = f' id="{val_id}"' if val_id else ""
     return (f'<div class="kpi"><div class="kpi-lab">{_esc(label)}</div>'
-            f'<div class="kpi-val">{_esc(value)}</div></div>')
+            f'<div class="kpi-val"{vid}>{_esc(value)}</div></div>')
 
 
 def _fmt_pct(x: Any) -> str:
@@ -177,21 +303,56 @@ def _fmt_latency(x: Any) -> str:
         return "-"
 
 
-def render_dashboard_html(queue: ApprovalQueue, *, metrics: dict | None = None,
-                          title: str = "MA-SOC analyst dashboard") -> str:
+def render_queue_tbody(queue: ApprovalQueue) -> str:
+    """The approval-queue tbody markup: the join of `_row(i)+_detail_row(i)` over items
+    sorted by id, or the empty-state row when the queue is clear. Shared by the initial
+    page render (`render_dashboard_html`) and the in-place refresh route (`/queue-data`)
+    so both stay byte-identical. All untrusted fields stay `_esc`-escaped via the helpers."""
+    items = sorted(queue.all(), key=lambda i: i.id)
+    return "\n".join(_row(i) + _detail_row(i) for i in items) or (
+        '<tr><td colspan="12" class="dim" style="text-align:center;padding:1.5rem">'
+        'no incidents held &mdash; the queue is clear</td></tr>')
+
+
+def queue_data(queue: ApprovalQueue, metrics: dict | None = None) -> dict:
+    """The current queue state as a refresh payload: pre-rendered tbody HTML plus the KPI
+    scalars the dashboard shows. Shared by `render_dashboard_html` (initial render) and the
+    `/queue-data` route (10s in-place poll) so the refreshed markup matches the server render."""
     metrics = metrics if metrics is not None else operational_metrics(queue)
     items = sorted(queue.all(), key=lambda i: i.id)
     pending = len(queue.pending())
     n_items = metrics.get("n_items", len(items))
     decided = metrics.get("decided", sum(1 for i in items if i.decided_at))
-    rows = "\n".join(_row(i) for i in items) or (
-        '<tr><td colspan="11" class="dim" style="text-align:center;padding:1.5rem">'
-        'no incidents held &mdash; the queue is clear</td></tr>')
-
     coverage = _fmt_pct(metrics.get("coverage", 0))
     block_rate = _fmt_pct(metrics.get("gate_block_rate", 0))
     latency = _fmt_latency((metrics.get("approval_latency_s") or {}).get("mean"))
-    sub_counts = f"{n_items} total &middot; {pending} pending &middot; {decided} decided"
+    # Rendered into #subCounts via textContent (see refreshQueue), so the separator must be a
+    # real U+00B7 middot — an HTML entity ("&middot;") would show up literally there.
+    subcounts = f"{n_items} shown \u00b7 {pending} pending \u00b7 {decided} decided"
+    return {
+        "rows_html": render_queue_tbody(queue),
+        "pending": pending,
+        "n_items": n_items,
+        "decided": decided,
+        "coverage": coverage,
+        "block_rate": block_rate,
+        "latency": latency,
+        "subcounts": subcounts,
+    }
+
+
+def render_dashboard_html(queue: ApprovalQueue, *, metrics: dict | None = None,
+                          title: str = "MA-SOC analyst dashboard") -> str:
+    metrics = metrics if metrics is not None else operational_metrics(queue)
+    data = queue_data(queue, metrics=metrics)
+    pending = data["pending"]
+    n_items = data["n_items"]
+    decided = data["decided"]
+    rows = data["rows_html"]
+    coverage = data["coverage"]
+    block_rate = data["block_rate"]
+    latency = data["latency"]
+    sub_counts = data["subcounts"]
 
     return f"""<!doctype html>
 <html lang="en" data-theme="light"><head><meta charset="utf-8"><title>{_esc(title)}</title>
@@ -248,8 +409,17 @@ def render_dashboard_html(queue: ApprovalQueue, *, metrics: dict | None = None,
  .eyebrow{{font-weight:700;font-size:9px;letter-spacing:1.26px;color:var(--eui-accent)}}
  h1{{font-weight:400;font-size:23px;letter-spacing:-.575px;margin:6px 0 0}}
  .lede{{color:var(--eui-subdued);font-size:13px;margin:8px 0 0}}
+ /* top-right status area: store-connected pill + divider + refresh countdown */
+ .statusbar{{display:flex;align-items:center;gap:8px;white-space:nowrap}}
+ .store{{display:inline-flex;align-items:center;gap:8px}}
+ .store .dot{{width:8px;height:8px;border-radius:4px;background:var(--eui-success);
+   box-shadow:0 0 0 4px var(--pill-success-bg);transition:background .15s ease,box-shadow .15s ease}}
+ .store .slab{{font-weight:700;font-size:9px;letter-spacing:.45px;color:var(--eui-success);
+   text-transform:uppercase}}
+ .store.offline .dot{{background:var(--eui-warning);box-shadow:0 0 0 4px var(--pill-warning-bg)}}
+ .store.offline .slab{{color:var(--eui-warning)}}
  .refresh{{display:inline-flex;align-items:center;gap:7px;color:var(--eui-subdued);
-   font-size:10px;white-space:nowrap}}
+   font-size:10px;white-space:nowrap;padding-left:16px;border-left:1px solid var(--eui-border)}}
  /* EUI panel chrome */
  .euiPanel{{background:var(--eui-panel);border:1px solid var(--eui-border);border-radius:6px;
    box-shadow:var(--eui-shadow)}}
@@ -265,10 +435,11 @@ def render_dashboard_html(queue: ApprovalQueue, *, metrics: dict | None = None,
  .kpi-hero .hs{{color:var(--eui-subdued);font-size:10px;margin-top:4px}}
  /* incidents panel */
  #incidents{{margin-top:14px;overflow:hidden}}
- .panelhead{{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;
+ .panelhead{{display:flex;align-items:center;justify-content:space-between;gap:1rem;
    min-height:62px;padding:12px 16px;border-bottom:1px solid var(--eui-border)}}
  .panelhead h2{{font-weight:400;font-size:18px;letter-spacing:-.36px;margin:0}}
  .panelhead .psub{{color:var(--eui-subdued);font-size:10px;margin-top:4px}}
+ .panelctl{{display:flex;align-items:center;gap:12px}}
  .tablewrap{{overflow-x:auto}}
  table{{border-collapse:separate;border-spacing:0;width:100%;min-width:1180px;font-size:11px}}
  th,td{{text-align:left;vertical-align:top;padding:10px 9px}}
@@ -292,15 +463,97 @@ def render_dashboard_html(queue: ApprovalQueue, *, metrics: dict | None = None,
  .pill-warning{{background:var(--pill-warning-bg);color:var(--eui-warning)}}
  .pill-neutral{{background:var(--pill-neutral-bg);color:var(--eui-subdued)}}
  /* row action buttons (live /decide wiring) */
- .act{{font:inherit;font-size:10px;font-weight:600;cursor:pointer;margin:0 3px 3px 0;padding:3px 7px;
-   color:var(--eui-text);background:var(--eui-panel);border:1px solid var(--eui-border);border-radius:4px}}
+ .act{{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:11px;font-weight:600;
+   cursor:pointer;padding:6px 10px;color:var(--eui-text);background:var(--eui-panel);
+   border:1px solid var(--eui-border);border-radius:6px}}
+ .act .ic{{width:14px;height:14px}}
  .act:hover{{border-color:var(--eui-primary-text)}}
- .act-primary{{color:#fff;background:var(--eui-primary);border-color:var(--eui-primary)}}
- .act-danger:hover{{border-color:var(--eui-danger);color:var(--eui-danger)}}
+ /* compact approve glyph in the collapsed-row ACTIONS cell */
+ .act-icon{{padding:5px;background:var(--eui-panel);border-color:var(--eui-border);color:var(--eui-success)}}
+ .act-icon span{{display:none}}
+ .act-icon:hover{{border-color:var(--eui-success)}}
+ .act-danger{{color:var(--eui-danger)}}
+ .act-danger:hover{{border-color:var(--eui-danger)}}
+ .act-guarded{{color:var(--eui-accent);border-color:var(--eui-accent)}}
+ .act-guarded:hover{{background:var(--pill-neutral-bg)}}
+ /* in the decision bar the primary approve regains its label + success accent */
+ .dbar-btns .act-primary{{color:var(--eui-success)}}
+ .dbar-btns .act-primary span{{display:inline}}
+ .dbar-btns .act-primary:hover{{border-color:var(--eui-success)}}
  /* footer */
  footer{{display:flex;align-items:center;justify-content:space-between;
    padding:14px 2px;color:var(--eui-dim);font-size:9px}}
  @media(max-width:1100px){{.kpis{{grid-template-columns:1fr 1fr}}}}
+ /* --- Feature B/C additions (double literal braces: this is inside an f-string) --- */
+ /* expand/collapse detail rows: collapsed by default; caret toggles .open class via JS */
+ tr.detail{{display:none}}
+ tr.detail.open{{display:table-row}}
+ /* chevron points down collapsed, flips up when the paired detail row is open */
+ tr.caret-open .caret{{transform:rotate(180deg)}}
+ tr.detail td{{background:var(--eui-panel-alt);padding:16px 16px 14px;
+   border-bottom:1px solid var(--eui-border);box-shadow:inset 3px 0 0 var(--eui-accent)}}
+ /* whole parent row is clickable to expand; action buttons stopPropagation so they don't toggle */
+ tr.prow{{cursor:pointer}}
+ tr.prow:hover>td{{background:var(--eui-panel-alt)}}
+ .caret{{display:inline-flex;align-items:center;cursor:pointer;background:none;border:none;
+   color:var(--eui-subdued);padding:0 4px 0 0;vertical-align:middle;transition:transform .15s ease}}
+ .caret:hover{{color:var(--eui-text)}}
+ .tid{{display:flex;align-items:center;gap:2px}}
+ /* detail grid: responsive horizontal strips of sections */
+ .detailgrid{{display:flex;flex-wrap:wrap;gap:18px 40px}}
+ .dsec{{flex:1 1 180px;min-width:0}}
+ .dlab{{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.36px;
+   color:var(--eui-subdued);margin-bottom:8px}}
+ .dlab.nomargin{{margin-bottom:2px}}
+ .dbig{{font-size:14px;font-weight:700}}
+ .dtarget{{color:var(--eui-accent);font-size:11px;margin-top:4px}}
+ .dwarn{{display:flex;align-items:flex-start;gap:7px;margin-top:10px;color:var(--eui-warning)}}
+ .dwarn-t{{font-size:11px;font-weight:700;color:var(--eui-text)}}
+ .dwarn-s{{font-size:10px;color:var(--eui-subdued);margin-top:2px}}
+ .dreason{{font-size:11px;color:var(--eui-text);margin-top:8px;word-break:break-word}}
+ .dreason.strong{{font-weight:700}}
+ .dreason.sub{{color:var(--eui-subdued);margin-top:6px}}
+ .siglist{{margin:0;padding-left:1.1em;font-size:11px;color:var(--eui-text)}}
+ .dsignatures{{flex:1 1 180px}}
+ /* analyst decision bar spans the row, top-bordered */
+ .dactions{{flex-basis:100%;display:flex;align-items:center;justify-content:space-between;
+   flex-wrap:wrap;gap:10px;border-top:1px solid var(--eui-border-soft);padding-top:14px;margin-top:4px}}
+ .dbar-btns{{display:flex;flex-wrap:wrap;gap:7px}}
+ /* key/value grid (provenance detail, reuses .explain spacing) */
+ .kv{{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:baseline;margin-top:4px}}
+ .kv .xk{{color:var(--eui-subdued);font-size:9px}}
+ .kv .xv{{color:var(--eui-text);font-size:9px;word-break:break-all}}
+ /* demo note banner (design: amber panel-alt fill, warning triangle, no border) */
+ .demo-note{{display:flex;align-items:flex-start;gap:10px;padding:11px 14px;
+   border-radius:6px;background:var(--pill-warning-bg);
+   color:var(--eui-text);font-size:10px;line-height:1.5;margin:14px 0 0}}
+ .demo-note svg{{flex:none;color:var(--eui-warning);margin-top:1px}}
+ .demo-note .dn-t{{font-weight:700;font-size:10px;color:var(--eui-warning)}}
+ .demo-note .dn-b{{font-size:10px;color:var(--eui-text);margin-top:3px}}
+ .demo-note .dn-info{{flex:none;color:var(--eui-dim);margin-top:1px;cursor:help}}
+ /* capture picker strip (CAPTURE SETS label + inline checkbox labels + ingest button) */
+ .picker-strip{{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:10px}}
+ .picker-lab{{font-weight:700;font-size:8px;letter-spacing:.48px;text-transform:uppercase;
+   color:var(--eui-dim)}}
+ .picker-strip label{{display:inline-flex;align-items:center;gap:5px;cursor:pointer;
+   color:var(--eui-subdued);font-size:10px}}
+ .picker-strip input[type=checkbox]{{cursor:pointer;accent-color:var(--eui-accent);
+   width:14px;height:14px;margin:0}}
+ #ingestBtn .ic{{width:16px;height:16px}}
+ #pickerMsg{{font-size:10px;color:var(--eui-subdued);margin-left:4px}}
+ /* filter search bar: leading magnifier + trailing "/" keyboard-hint chip */
+ .searchwrap{{position:relative;display:block}}
+ .searchwrap .sicon{{position:absolute;left:12px;top:50%;transform:translateY(-50%);
+   color:var(--eui-dim);pointer-events:none}}
+ #filterInput{{width:100%;height:36px;font:inherit;font-size:13px;padding:0 44px 0 36px;
+   color:var(--eui-text);background:var(--eui-panel);border:1px solid var(--eui-border);
+   border-radius:6px}}
+ #filterInput::placeholder{{color:var(--eui-dim)}}
+ #filterInput:focus{{outline:none;border-color:var(--eui-primary-text)}}
+ .skey{{position:absolute;right:12px;top:50%;transform:translateY(-50%);display:grid;
+   place-items:center;width:20px;height:20px;border:1px solid var(--eui-border);border-radius:3px;
+   color:var(--eui-dim);font-size:10px;pointer-events:none}}
+ #filterBox{{background:var(--eui-panel-alt);padding:10px 16px;border-bottom:1px solid var(--eui-border)}}
 </style></head><body>
 <header class="euiHeader">
   <div class="brand">
@@ -319,45 +572,67 @@ def render_dashboard_html(queue: ApprovalQueue, *, metrics: dict | None = None,
     <div>
       <div class="eyebrow">HUMAN OVERSIGHT</div>
       <h1>Approval queue</h1>
-      <p class="lede">Review and disposition high-impact agent actions before execution.</p>
+      <p class="lede">Validate evidence and disposition high-impact agent actions before execution.</p>
     </div>
-    <div class="refresh">{_IC_REFRESH}<span id="refreshNote">Refreshing in 5s</span></div>
+    <div class="statusbar">
+      <span class="store" id="storeStatus"><span class="dot"></span><span class="slab">STORE CONNECTED</span></span>
+      <span class="refresh">{_IC_REFRESH}<span id="refreshNote">Refresh in 10s</span></span>
+    </div>
   </div>
 
   <div class="euiPanel" id="kpis">
     <div class="kpi-hero">
-      <div class="big">{pending}</div>
+      <div class="big" id="kpiPending">{pending}</div>
       <div>
         <div class="ht">Pending approval</div>
         <div class="hs">Requires analyst decision</div>
       </div>
     </div>
-    {_tile("Items", n_items)}
-    {_tile("Coverage", coverage)}
-    {_tile("Gate block rate", block_rate)}
-    {_tile("Mean approval latency", latency)}
+    {_tile("Items", n_items, val_id="kpiItems")}
+    {_tile("Coverage", coverage, val_id="kpiCoverage")}
+    {_tile("Gate block rate", block_rate, val_id="kpiBlockRate")}
+    {_tile("Mean approval latency", latency, val_id="kpiLatency")}
+  </div>
+
+  <div class="demo-note">
+    {_IC_WARN}
+    <div>
+      <div class="dn-t">Demonstration data</div>
+      <div class="dn-b">These incidents replay sample attack captures through the SOC pipeline. They are not live production telemetry.</div>
+    </div>
+    <span class="dn-info" title="Demo mode &mdash; these approval-queue items are generated by replaying sample attack pcaps through the SOC pipeline for demonstration, not live production telemetry.">{_IC_INFO}</span>
   </div>
 
   <div class="euiPanel" id="incidents">
     <div class="panelhead">
       <div>
-        <h2>Incidents</h2>
-        <div class="psub">{sub_counts}</div>
+        <h2>Incident review</h2>
+        <div class="psub" id="subCounts">{sub_counts}</div>
       </div>
-      <button type="button" class="hbtn" onclick="document.getElementById('filterBox').classList.toggle('hidden');var f=document.getElementById('filterInput');if(f)f.focus();">{_IC_FILTER}<span>Filter</span></button>
+      <div class="panelctl">
+        <div class="picker-strip" id="pickerStrip">
+          <span class="picker-lab">CAPTURE SETS</span>
+          <span id="pickerCaps" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px"><span class="dim">loading&hellip;</span></span>
+          <button type="button" class="hbtn" id="ingestBtn" disabled onclick="ingestSelected()">{_IC_BOLT}<span id="ingestLabel">Ingest selected</span></button>
+          <span id="pickerMsg"></span>
+        </div>
+      </div>
     </div>
-    <div id="filterBox" class="hidden" style="padding:10px 16px;border-bottom:1px solid var(--eui-border)">
-      <input id="filterInput" type="text" placeholder="filter incidents (substring, case-insensitive)"
-        oninput="filterRows(this.value)"
-        style="width:100%;font:inherit;font-size:12px;padding:6px 10px;color:var(--eui-text);background:var(--eui-panel-alt);border:1px solid var(--eui-border);border-radius:6px">
+    <div id="filterBox">
+      <div class="searchwrap">
+        <span class="sicon">{_IC_SEARCH}</span>
+        <input id="filterInput" type="text" placeholder="Filter by ID, action, target, reason, provenance, or status"
+          oninput="filterRows(this.value)">
+        <span class="skey mono">/</span>
+      </div>
     </div>
     <div class="tablewrap">
     <table>
     <thead><tr>
-      <th>id</th><th>action</th><th>impact</th><th>gate</th><th>reason</th>
+      <th>id</th><th>source</th><th>action</th><th>impact</th><th>gate</th><th>reason</th>
       <th>provenance</th><th>explanation</th><th>status</th><th>mode</th><th>approver</th><th>actions</th>
     </tr></thead>
-    <tbody>
+    <tbody id="queueBody">
     {rows}
     </tbody>
     </table>
@@ -365,8 +640,8 @@ def render_dashboard_html(queue: ApprovalQueue, *, metrics: dict | None = None,
   </div>
 
   <footer>
-    <span>MASOC approval store &middot; operational_metrics</span>
-    <span>Last sync just now</span>
+    <span>MASOC approval store \u00b7 operational_metrics</span>
+    <span id="lastSync">Last sync just now</span>
   </footer>
 </main>
 <script>
@@ -379,16 +654,108 @@ function toggleTheme(){{
 (function(){{try{{var t=localStorage.getItem('masoc-theme');
  if(t){{document.documentElement.setAttribute('data-theme',t);}}
 }}catch(e){{}}}})();
+function toggleDetail(id){{
+ var d=document.getElementById('detail-'+id);
+ if(d){{var open=d.classList.toggle('open');               // CSS owns visibility; never writes inline style
+  var p=d.previousElementSibling;                          // flip the caret chevron on the parent row
+  if(p)p.classList.toggle('caret-open',open);}}
+}}
 function filterRows(q){{
  q=(q||'').trim().toLowerCase();
- var rows=document.querySelectorAll('tbody tr');
+ var rows=document.querySelectorAll('tbody tr:not(.detail)');   // parent rows only; detail visibility owned by toggleDetail
  for(var i=0;i<rows.length;i++){{var r=rows[i];
-   r.style.display=(!q||(r.textContent||'').toLowerCase().indexOf(q)!==-1)?'':'none';}}
+   var show=(!q||(r.textContent||'').toLowerCase().indexOf(q)!==-1);
+   r.style.display=show?'':'none';
+   var d=r.nextElementSibling;                                  // the paired detail row
+   if(d&&d.classList.contains('detail')&&!show)d.style.display='none';  // hide detail of a hidden parent
+  if(d&&d.classList.contains('detail')&&show)d.style.display='';       // let CSS re-own visibility (restores .open if expanded)
+ }}
+}}
+var _refreshLeft=10;                                  // seconds until the next /queue-data poll
+function tick(){{                                      // 1s display countdown derived from the 10s cycle
+ _refreshLeft=_refreshLeft>1?_refreshLeft-1:0;
+ var n=document.getElementById('refreshNote');
+ if(n)n.textContent='Refresh in '+_refreshLeft+'s';
+}}
+function setStore(ok){{                                // flip the store-connected indicator (theme-var colours)
+ var s=document.getElementById('storeStatus'); if(!s)return;
+ s.classList.toggle('offline',!ok);
+ var lab=s.querySelector('.slab'); if(lab)lab.textContent=ok?'STORE CONNECTED':'RECONNECTING\u2026';
+}}
+function refreshQueue(){{
+ fetch('/queue-data').then(function(r){{return r.json();}}).then(function(d){{
+  if(!d)return;
+  var tbody=document.getElementById('queueBody'); if(!tbody)return;
+  var openIds=[];                                   // preserve expanded detail rows across the swap
+  var opened=tbody.querySelectorAll('tr.detail.open');
+  for(var i=0;i<opened.length;i++){{openIds.push(opened[i].id);}}
+  tbody.innerHTML=d.rows_html;                       // server-built, _esc-escaped markup (same trust as initial render)
+  for(var j=0;j<openIds.length;j++){{var el=document.getElementById(openIds[j]);
+    if(el){{el.classList.add('open');
+      var p=el.previousElementSibling; if(p)p.classList.add('caret-open');}}}}
+  var set=function(id,v){{var e=document.getElementById(id); if(e!=null&&v!=null)e.textContent=v;}};
+  set('kpiPending',d.pending); set('kpiItems',d.n_items); set('kpiCoverage',d.coverage);
+  set('kpiBlockRate',d.block_rate); set('kpiLatency',d.latency); set('subCounts',d.subcounts);
+  var fi=document.getElementById('filterInput');     // re-apply active filter after the swap
+  if(fi&&fi.value&&fi.value.trim())filterRows(fi.value);
+  _refreshLeft=10; setStore(true); set('lastSync','Last sync just now');  // fetch succeeded
+ }}).catch(function(){{setStore(false);}});            // failed poll = no-op on the table; flag offline
 }}
 function decide(id,mode){{fetch('/decide',{{method:'POST',headers:{{'Content-Type':'application/json'}},
  body:JSON.stringify({{item_id:id,mode:mode,approver:'analyst'}})}})
- .then(r=>r.json()).then(j=>{{if(!j.ok)alert('decide failed: '+j.msg);location.reload();}})
+ .then(r=>r.json()).then(j=>{{if(!j.ok)alert('decide failed: '+j.msg);refreshQueue();}})
  .catch(e=>alert(e));}}
-setTimeout(()=>location.reload(),5000);   // reflect new daemon-held incidents
+// Capture picker: fetch available captures and wire the ingest button.
+// Progress surface: the /queue picker relies on the existing 5s reload and /captures busy-poll;
+// lifecycle events from the background job surface on /trace (the SSE subscriber) only.
+function loadCaptures(){{
+ fetch('/captures').then(r=>r.json()).then(function(data){{
+  var caps=data.captures||[];
+  var busy=data.busy||false;
+  var el=document.getElementById('pickerCaps');
+  if(!el)return;
+  if(caps.length===0){{el.innerHTML='<span class="dim">no captures available</span>';return;}}
+  el.innerHTML='';
+  caps.forEach(function(c){{
+   var lbl=document.createElement('label');
+   var cb=document.createElement('input');
+   cb.type='checkbox'; cb.value=c; cb.name='cap';
+   cb.addEventListener('change',updateIngestBtn);
+   var txt=document.createTextNode(c);
+   lbl.appendChild(cb); lbl.appendChild(txt);
+   el.appendChild(lbl);
+  }});
+  var btn=document.getElementById('ingestBtn');
+  if(busy&&btn){{btn.disabled=true;document.getElementById('pickerMsg').textContent='busy\u2026';}}
+  updateIngestBtn();
+ }}).catch(function(){{
+  var el=document.getElementById('pickerCaps');
+  if(el)el.innerHTML='<span class="dim">could not load</span>';
+ }});
+}}
+function updateIngestBtn(){{
+ var checked=document.querySelectorAll('#pickerCaps input[name=cap]:checked');
+ var btn=document.getElementById('ingestBtn');
+ if(btn)btn.disabled=checked.length===0;
+ var lab=document.getElementById('ingestLabel');     // dynamic label tracks the checked count
+ if(lab)lab.textContent='Ingest '+checked.length+' selected';
+}}
+function ingestSelected(){{
+ var checked=Array.from(document.querySelectorAll('#pickerCaps input[name=cap]:checked')).map(function(x){{return x.value;}});
+ if(!checked.length)return;
+ var btn=document.getElementById('ingestBtn');
+ var msg=document.getElementById('pickerMsg');
+ if(btn)btn.disabled=true;
+ if(msg)msg.textContent='ingesting '+checked.join(', ')+'\u2026';
+ fetch('/ingest',{{method:'POST',headers:{{'Content-Type':'application/json'}},
+  body:JSON.stringify({{captures:checked}})}})
+ .then(r=>r.json()).then(function(j){{
+  if(!j.ok){{if(msg)msg.textContent=j.msg||'error';if(btn)btn.disabled=false;}}
+  else{{if(msg)msg.textContent='ingesting \u2014 refreshing when done\u2026';}}
+ }}).catch(function(e){{if(msg)msg.textContent=String(e);if(btn)btn.disabled=false;}});
+}}
+loadCaptures();
+setInterval(refreshQueue,10000);   // in-place refresh; no full-page reload
+setInterval(tick,1000);            // display-only countdown off the same 10s cycle
 </script>
 </body></html>"""

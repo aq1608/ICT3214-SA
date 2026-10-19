@@ -8,9 +8,10 @@ from .queue import ApprovalQueue, ApprovalItem, ActuationMode, ItemStatus, prove
 from .audit import AuditLog, AuditEntry, operational_metrics
 from .actuation import actuate
 from .service import OperationalSOC
-from .dashboard import render_dashboard_html
+from .dashboard import render_dashboard_html, render_queue_tbody, queue_data
 from .feedback import AllowlistStore, AllowlistKey
 
 __all__ = ["ApprovalQueue", "ApprovalItem", "ActuationMode", "ItemStatus", "provenance_status",
            "AuditLog", "AuditEntry", "operational_metrics", "actuate", "OperationalSOC",
-           "render_dashboard_html", "AllowlistStore", "AllowlistKey"]
+           "render_dashboard_html", "render_queue_tbody", "queue_data",
+           "AllowlistStore", "AllowlistKey"]

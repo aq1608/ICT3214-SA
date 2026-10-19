@@ -113,6 +113,7 @@ class LiveIngestor:
     entry_point: str = "upstream-triage"
     interval: float = 2.0
     on_held: Callable[[ApprovalItem], None] | None = None
+    source_label: str | None = None
     processed: int = 0
     held: int = 0
 
@@ -124,7 +125,8 @@ class LiveIngestor:
             if res is None:
                 continue
             case = event_to_case(res.event, f"live-{self.processed}")
-            item, _ = self.soc.handle(case, entry_point=self.entry_point, scenario_id=case["id"])
+            item, _ = self.soc.handle(case, entry_point=self.entry_point, scenario_id=case["id"],
+                                      source_label=self.source_label)
             self.processed += 1
             n += 1
             if item is not None:
@@ -150,7 +152,9 @@ class LiveIngestor:
 
 def build_live_ingestor(soc: OperationalSOC, source: Source, *, signing_key: bytes | None = None,
                         adapter: Adapter = elastic_hit_to_event, entry_point: str = "upstream-triage",
-                        interval: float = 2.0, on_held=None) -> LiveIngestor:
+                        interval: float = 2.0, on_held=None,
+                        source_label: str | None = None) -> LiveIngestor:
     return LiveIngestor(soc=soc, source=source,
                         ingestor=StreamingIngestor(adapter, signing_key=signing_key),
-                        entry_point=entry_point, interval=interval, on_held=on_held)
+                        entry_point=entry_point, interval=interval, on_held=on_held,
+                        source_label=source_label)

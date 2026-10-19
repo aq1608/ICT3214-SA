@@ -27,6 +27,22 @@ _FIXTURE = [
 ]
 
 
+def _label_from_file(file, override):
+    """Capture label for a held item: the explicit --source-label override when set, else the
+    --file basename with an ordered suffix stripped (WarmCookie.eve.json -> WarmCookie). Pure
+    string logic (unit-testable without running ingestion)."""
+    if override:
+        return override
+    if not file:
+        return None
+    base = os.path.basename(file)
+    for suf in (".eve.json", ".pcap", ".pcapng", ".json"):
+        if base.endswith(suf):
+            base = base[: -len(suf)]
+            break
+    return base
+
+
 def _build_model(name: str, model_id: str):
     if name == "scripted":
         from masoc.drivers.model_client import ScriptedModel, default_scripted_responder
@@ -49,7 +65,10 @@ def _run_live(args) -> int:
     key = os.environ.get("MASOC_PROVENANCE_KEY")
     key_b = key.encode("utf-8") if key else None
     store = os.environ.get("MASOC_QUEUE_STORE")          # shared with the dashboard (T-DASH-1)
-    queue = ApprovalQueue(store_path=store) if store else None
+    # CLOBBER FIX: LOAD the existing store so prior items + id counter survive across the
+    # per-pcap subprocesses ingest_all.sh runs (each used to start from an empty queue and
+    # overwrite queue.json, leaving only the last pcap's items). None when unset (offline).
+    queue = ApprovalQueue.load(store) if store else None
     soc = OperationalSOC(_build_model(args.model, args.model_id), gate=args.gate,
                          signing_key=key_b, queue=queue)
 
@@ -67,7 +86,8 @@ def _run_live(args) -> int:
         entry_point=args.entry_point, interval=args.interval,
         on_held=lambda item: print(json.dumps(
             {"event": "held", "item": item.id, "action": item.action,
-             "gate_allowed": item.gate_allowed, "provenance": item.provenance})))
+             "gate_allowed": item.gate_allowed, "provenance": item.provenance})),
+        source_label=_label_from_file(args.file, args.source_label))    # Feature A (added to the existing call)
     print(json.dumps({"event": "ingestion-live", "source": origin, "adapter": args.adapter,
                       "gate": args.gate, "model": args.model}))
     li.run(max_batches=args.max_batches)
@@ -90,6 +110,8 @@ def main(argv=None) -> int:
     ap.add_argument("--max-batches", type=int, default=None, help="stop after N polls (default: run forever)")
     ap.add_argument("--model", default="ollama", choices=["ollama", "scripted"])
     ap.add_argument("--model-id", default="qwen2.5:3b")
+    ap.add_argument("--source-label", default=None,
+                    help="capture name for held items (default: --file basename, suffix stripped)")
     args = ap.parse_args(argv)
 
     live = (args.source == "file" and args.file) or os.environ.get("MASOC_ELASTIC_URL")

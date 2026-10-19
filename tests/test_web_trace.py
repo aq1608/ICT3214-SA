@@ -1,4 +1,5 @@
 """T-DASH-1 web trace: event bus (A), run launcher (B), trace page. Stdlib/offline."""
+import json
 import queue
 import pytest
 
@@ -92,6 +93,33 @@ def test_dashboard_renders_action_buttons():
     serve._DEMO_SOC = None
     html = serve.render_dashboard()
     assert "/decide" in html and "approve" in html and "override" in html
+
+
+def test_queue_data_json_route_payload():
+    # The /queue-data route (served via serve.queue_data_json) returns the pre-rendered tbody
+    # plus KPI scalars as JSON so the page can refresh in place.
+    serve._STORE_PATH = None
+    serve._DEMO_SOC = None
+    payload = json.loads(serve.queue_data_json())
+    assert isinstance(payload, dict)
+    assert set(payload) >= {"rows_html", "pending", "n_items", "decided",
+                            "coverage", "block_rate", "latency", "subcounts"}
+    assert isinstance(payload["rows_html"], str) and payload["rows_html"]
+
+
+def test_dashboard_refreshes_in_place_not_full_reload():
+    # The queue page polls /queue-data on an interval and swaps the tbody + KPIs in place;
+    # the full-page reload (10s timer AND the post-decide reload) is gone.
+    serve._STORE_PATH = None
+    serve._DEMO_SOC = None
+    html = serve.render_dashboard()
+    assert "refreshQueue" in html
+    assert "fetch('/queue-data')" in html
+    assert "setInterval(" in html
+    assert 'id="queueBody"' in html and 'id="kpiPending"' in html and 'id="subCounts"' in html
+    assert "tr.detail.open" in html          # expanded detail rows preserved across the swap
+    assert "filterRows(" in html             # active filter re-applied after the swap
+    assert "location.reload" not in html     # no full-page reload path remains
 
 
 def test_should_stop_aborts_run_matrix(tmp_path):

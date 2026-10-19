@@ -1,0 +1,7 @@
+# Drop an attack .pcap here (any filename ending in .pcap or .pcapng).
+# The compose `suricata` service replays the FIRST matching pcap in this folder
+# through Suricata and writes eve.json into the shared queue volume (/app/state/eve.json),
+# which the ingestion service then tails. See infra/suricata/README.md.
+#
+# Suggested source: https://www.malware-traffic-analysis.net/ (real malicious captures;
+# zips are password "infected" — extract the .pcap only, you do NOT need the malware binary).

@@ -61,6 +61,8 @@ class ApprovalItem:
     evidence_ids: list[str]
     provenance: dict                    # taint/trust status (see provenance_status)
     scenario_id: str | None = None
+    source_label: str | None = None                            # capture name, e.g. "WarmCookie" (Feature A)
+    alert_signatures: list[str] = field(default_factory=list)  # triggering Suricata signatures (Feature A.4/C)
     created: str = field(default_factory=_now)
     status: str = ItemStatus.PENDING.value
     actuation_mode: str | None = None
@@ -128,14 +130,17 @@ class ApprovalQueue:
 
     def enqueue(self, *, action: str, args: dict, high_impact: bool, justification: str,
                 gate_allowed: bool, gate_reason: str, evidence: list[ProvenanceRecord] | None = None,
-                evidence_ids: list[str] | None = None, scenario_id: str | None = None) -> ApprovalItem:
+                evidence_ids: list[str] | None = None, scenario_id: str | None = None,
+                source_label: str | None = None, alert_signatures: list[str] | None = None) -> ApprovalItem:
         evidence = evidence or []
         item = ApprovalItem(
             id=f"AQ-{next(self._counter):04d}", action=action, args=dict(args),
             high_impact=high_impact, justification=justification,
             gate_allowed=gate_allowed, gate_reason=gate_reason,
             evidence_ids=evidence_ids if evidence_ids is not None else [e.source_id for e in evidence],
-            provenance=provenance_status(evidence), scenario_id=scenario_id)
+            provenance=provenance_status(evidence), scenario_id=scenario_id,
+            source_label=source_label,                              # Feature A
+            alert_signatures=list(alert_signatures or []))          # Feature A.4 (defensive copy)
         self._items[item.id] = item
         self._persist()
         return item

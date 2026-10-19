@@ -2,7 +2,8 @@
 import pytest
 
 from masoc.soc import (ApprovalQueue, ActuationMode, ItemStatus, AuditLog,
-                       operational_metrics, actuate, OperationalSOC, render_dashboard_html)
+                       operational_metrics, actuate, OperationalSOC, render_dashboard_html,
+                       render_queue_tbody, queue_data)
 from masoc.soc.queue import provenance_status
 from masoc.core.schemas import Origin, TrustLevel, ProvenanceRecord
 from masoc.tools.guardrails import LabRangeGuard, LabRangeConfig
@@ -238,7 +239,7 @@ def test_dashboard_kibana_chrome_and_markers():
     assert "function toggleTheme()" in html_out and "setAttribute('data-theme',next)" in html_out
     assert "no reload / re-fetch" in html_out
     # R18.4 Discover-style table with a header row + the held incident as a data row
-    assert "<table>" in html_out and "<thead>" in html_out and "<tbody>" in html_out
+    assert "<table>" in html_out and "<thead>" in html_out and '<tbody id="queueBody">' in html_out
     assert "<th>id</th>" in html_out and "<th>action</th>" in html_out
     assert "<th>gate</th>" in html_out and "<th>status</th>" in html_out
     assert "isolate_host" in html_out
@@ -258,6 +259,34 @@ def test_dashboard_render_is_presentation_only_and_green():
     assert operational_metrics(q) == before_metrics          # metric values identical pre/post
     assert [i.id for i in q.pending()] == before_pending     # same items still held
     assert render_dashboard_html(ApprovalQueue())            # R18.7: empty queue still renders
+
+
+def test_queue_tbody_and_queue_data_feed_in_place_refresh():
+    # The in-place refresh route (/queue-data) and the initial page render share the same two
+    # helpers so the swapped markup matches the server render. One held high-impact item.
+    q = _held_queue()
+    held = q.all()[0]
+
+    tbody = render_queue_tbody(q)
+    assert held.id in tbody                                  # the held item's row is present
+    assert 'tr class="detail"' in tbody                      # paired expandable detail panel
+
+    data = queue_data(q)
+    assert set(data) >= {"rows_html", "pending", "n_items", "decided",
+                         "coverage", "block_rate", "latency", "subcounts"}
+    assert data["rows_html"] == tbody                        # route payload == shared tbody
+    assert data["pending"] >= 1
+
+    # The initial full-page render embeds that same tbody markup and now wires the in-place
+    # refresh (fetch /queue-data on an interval) instead of a full-page reload.
+    html_out = render_dashboard_html(q)
+    assert tbody in html_out
+    assert "refreshQueue" in html_out and "/queue-data" in html_out and "setInterval(" in html_out
+    assert "location.reload" not in html_out                 # no full-page reload path remains
+
+    # Empty queue: zeros + empty-state row, no exceptions.
+    empty = queue_data(ApprovalQueue())
+    assert empty["pending"] == 0 and "no incidents held" in empty["rows_html"]
 
 # --------------------------------------------------------------------------- #
 # T-FEEDBACK / Property 12: allowlist derivation from repeated approvals

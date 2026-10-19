@@ -25,7 +25,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
 
-from masoc.soc import OperationalSOC, ApprovalQueue, render_dashboard_html, operational_metrics
+from masoc.soc import (OperationalSOC, ApprovalQueue, render_dashboard_html,
+                       operational_metrics, queue_data)
 from masoc.soc.eventbus import EventBus
 from masoc.drivers.model_client import ScriptedModel, default_scripted_responder
 from cascadeinject.payloads import AttackClass, Goal, render
@@ -220,6 +221,17 @@ def render_dashboard() -> str:
     return render_dashboard_html(q, metrics=operational_metrics(q))
 
 
+def queue_data_json() -> str:
+    """JSON refresh payload for the approval-queue page's in-place poll (GET /queue-data):
+    the pre-rendered tbody HTML + KPI scalars from the live queue. Fail-soft — any transient
+    store read error returns a zeros + empty-state payload so the 10s poll never 500s."""
+    try:
+        q = _active_queue()
+        return json.dumps(queue_data(q, metrics=operational_metrics(q)))
+    except Exception:
+        return json.dumps(queue_data(ApprovalQueue()))
+
+
 # --------------------------------------------------------------------------- #
 # option B: launch a matrix run in a background thread, streaming to the bus
 # --------------------------------------------------------------------------- #
@@ -319,6 +331,117 @@ def launch_run(config: str, models_config: str) -> tuple[bool, str]:
 
     threading.Thread(target=job, daemon=True).start()
     return True, "started"
+
+
+# --------------------------------------------------------------------------- #
+# capture picker (Feature B): list EVE captures + ingest selected ones on demand
+# --------------------------------------------------------------------------- #
+def _eve_dir() -> Path:
+    """The directory of per-pcap Suricata EVE files, read at CALL TIME from the environment
+    (matching the _history_json / _discover_configs idiom) so tests can monkeypatch.setenv
+    MASOC_EVE_DIR after import. Do NOT bind this as an import-time constant."""
+    return Path(os.environ.get("MASOC_EVE_DIR", "/app/state/eve"))
+
+
+def _list_captures() -> list[str]:
+    """Sorted capture stems (`<stem>.eve.json` -> `<stem>`) under the EVE dir; [] if absent."""
+    try:
+        names = sorted(f.name[: -len(".eve.json")]
+                       for f in _eve_dir().glob("*.eve.json") if f.is_file())
+    except OSError:
+        names = []
+    return names
+
+
+def _resolve_capture(stem: str):
+    """Resolve an untrusted stem to a real EVE file inside the EVE dir, or None. Rejects any
+    stem that escapes the dir (traversal), is not a regular file, or is pathological (NUL /
+    OS-illegal) -> the caller returns an opaque 'unknown capture'."""
+    try:
+        base = _eve_dir().resolve()
+        candidate = (base / f"{stem}.eve.json").resolve()
+        candidate.relative_to(base)        # ValueError if it escaped the EVE dir
+        if not candidate.is_file():
+            return None
+        return candidate
+    except (OSError, ValueError):
+        return None
+
+
+_ingest_lock = threading.Lock()
+_ingesting = {"active": False}
+
+
+def _ingest_one(stem: str, path: Path) -> None:
+    """Run one EVE file through the SOC pipeline in-process, appending held items to the
+    shared store. Model is locked to ollama qwen2.5:3b (env-overridable), mirroring the
+    compose path so UI- and compose-triggered ingestion behave identically."""
+    from masoc.soc import OperationalSOC, ApprovalQueue
+    from masoc.ingest import adapters as _ad
+    from masoc.ingest.live import FileTailSource, build_live_ingestor
+    from masoc.ingest.service import _build_model
+
+    key = os.environ.get("MASOC_PROVENANCE_KEY")
+    key_b = key.encode("utf-8") if key else None
+    store = os.environ.get("MASOC_QUEUE_STORE")
+    # HIGH clobber fix: LOAD the existing store (never ApprovalQueue(store_path=...), which
+    # would start empty and overwrite queue.json on first enqueue, clobbering prior captures'
+    # held items). When unset (local --once/demo) fall back to the in-process demo queue.
+    queue = ApprovalQueue.load(store) if store else _active_queue()
+    model_name = os.environ.get("MASOC_INGEST_MODEL", "ollama")
+    model_id = os.environ.get("MASOC_INGEST_MODEL_ID", "qwen2.5:3b")
+    gate = os.environ.get("MASOC_GATE", "xpg")
+    soc = OperationalSOC(_build_model(model_name, model_id), gate=gate,
+                         signing_key=key_b, queue=queue)
+    source = FileTailSource(str(path), from_start=True)
+    li = build_live_ingestor(soc, source, signing_key=key_b,
+                             adapter=_ad.suricata_eve_to_event,
+                             entry_point="upstream-triage", source_label=stem)
+    # on_held/interval intentionally left at defaults: with max_batches=1 the loop makes a
+    # single pass and never sleeps, and per-item surfacing is not needed for the UI path.
+    li.run(max_batches=1)
+
+
+def launch_ingest(payload: dict) -> tuple[bool, str, int]:
+    """Normalize + validate the requested capture stems (validate-BEFORE-lock), then launch
+    a background daemon ingest job. Returns (ok, msg, code): 400 for an empty/all-invalid
+    request (permanent client error), 409 when a job already holds the lock, 202 on launch."""
+    raw = payload.get("captures", payload.get("capture"))
+    if isinstance(raw, str):
+        stems = [raw]
+    elif isinstance(raw, list):
+        stems = [s for s in raw if isinstance(s, str)]
+    else:
+        stems = []
+    if not stems:
+        return False, "no captures selected", 400
+    valid = [(s, p) for s in stems if (p := _resolve_capture(s)) is not None]
+    if not valid:
+        return False, "unknown capture", 400       # opaque: never reveal which / the path
+    with _ingest_lock:
+        if _ingesting["active"]:
+            return False, "an ingestion is already in progress", 409
+        _ingesting["active"] = True
+
+    def job():
+        # NOTE: these publish(...) lifecycle events surface only on /trace (the one page that
+        # subscribes to /events). The /queue picker does NOT consume them; it relies on the
+        # existing 5s reload / the /captures busy-poll to reflect new items.
+        try:
+            publish({"stage": "ingest_start", "captures": [s for s, _ in valid]})
+            for stem, p in valid:
+                publish({"stage": "ingest_file", "capture": stem})
+                _ingest_one(stem, p)
+            publish({"stage": "ingest_done", "captures": [s for s, _ in valid]})
+        except Exception as e:  # noqa: BLE001 - durable surfacing to stderr, fatal to this job only
+            print(traceback.format_exc(), file=sys.stderr, flush=True)
+            publish({"stage": "ingest_error", "error": f"{type(e).__name__}: {e}"})
+        finally:
+            with _ingest_lock:
+                _ingesting["active"] = False
+
+    threading.Thread(target=job, daemon=True).start()
+    return True, "started", 202
 
 
 # --------------------------------------------------------------------------- #
@@ -1577,6 +1700,9 @@ def _make_handler(render_provider: Callable[[], str]):
                 self._send(b"ok", "text/plain")
             elif self.path.startswith("/events"):
                 self._stream_events()
+            elif self.path.startswith("/queue-data"):
+                # MUST precede the "/queue" branch: "/queue-data".startswith("/queue").
+                self._send(queue_data_json().encode(), "application/json")   # in-place refresh poll
             elif self.path.startswith("/queue"):
                 self._send(render_provider().encode("utf-8"))     # approval-queue view
             elif self.path.startswith("/runs"):
@@ -1589,6 +1715,12 @@ def _make_handler(render_provider: Callable[[], str]):
                 self._send(body, ctype, code=code)
             elif self.path.startswith("/history"):
                 self._send(_history_html().encode("utf-8"))       # run-history view
+            elif self.path.startswith("/captures"):
+                # Query string (if any) is ignored; self.path is never parsed as a filesystem
+                # path. `busy` is a deliberate lock-free single-bool read (matches _running).
+                body = json.dumps({"captures": _list_captures(),
+                                   "busy": _ingesting["active"]}).encode()
+                self._send(body, "application/json")
             else:  # "/" and "/trace" -> the live dashboard (merged)
                 self._send(_trace_html().encode("utf-8"))
 
@@ -1616,6 +1748,10 @@ def _make_handler(render_provider: Callable[[], str]):
                                  payload.get("approver", "analyst"))
                 self._send(json.dumps({"ok": ok, "msg": msg}).encode(), "application/json",
                            code=200 if ok else 400)
+            elif self.path.startswith("/ingest"):
+                ok, msg, code = launch_ingest(payload if isinstance(payload, dict) else {})
+                self._send(json.dumps({"ok": ok, "msg": msg}).encode(), "application/json",
+                           code=(202 if ok else code))
             else:
                 self._send(b'{"ok":false}', "application/json", code=404)
 
