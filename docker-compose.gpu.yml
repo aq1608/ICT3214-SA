@@ -1,0 +1,12 @@
+# Optional GPU override for the in-compose ollama service (NVIDIA only).
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+# scripts/compose_up.* add this file automatically when `nvidia-smi` runs on the host.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

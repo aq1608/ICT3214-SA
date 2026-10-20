@@ -38,7 +38,12 @@ if ($probeExit -eq 0) {
   docker compose up -d elastic ingestion pipeline approval dashboard @args
 } else {
   Write-Host ">> no reachable host Ollama  ->  starting the in-compose ollama container (auto-pulls qwen2.5:3b)."
-  docker compose up -d @args
+  if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
+    Write-Host ">> NVIDIA GPU detected  ->  giving the ollama container the GPU."
+    docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d @args
+  } else {
+    docker compose up -d @args
+  }
 }
 
 Write-Host ">> up. dashboard: http://localhost:8080/   (docker compose ps to check health)"

@@ -33,7 +33,12 @@ if docker run --rm --add-host host.docker.internal:host-gateway ict3214-sa:lates
     elastic ingestion pipeline approval dashboard "$@"
 else
   echo ">> no reachable host Ollama  ->  starting the in-compose ollama container (auto-pulls qwen2.5:3b)."
-  docker compose up -d "$@"
+  if nvidia-smi >/dev/null 2>&1; then
+    echo ">> NVIDIA GPU detected  ->  giving the ollama container the GPU."
+    docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d "$@"
+  else
+    docker compose up -d "$@"
+  fi
 fi
 
 echo ">> up. dashboard: http://localhost:8080/   (docker compose ps to check health)"

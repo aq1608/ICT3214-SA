@@ -46,6 +46,10 @@ services:
     entrypoint: ["python", "scripts/data_init.py"]
     command: []
     restart: "no"
+    environment:
+      <<: *soc-env
+      # Set MASOC_FULL_LOGHUB=0 to skip the ~1.5 GB full Loghub fetch + parse (samples only).
+      MASOC_FULL_LOGHUB: ${MASOC_FULL_LOGHUB:-1}
     # No network deps: it only needs the internet for the first-run fetch (soc_net is
     # non-internal). Elastic/Ollama are not required to populate data.
     networks: [soc_net]
@@ -72,15 +76,8 @@ services:
     volumes:
       - ollama_models:/root/.ollama
     entrypoint: ["/bin/sh", "-c"]
-     # Highlight-start
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-    # Highlight-end
+    # GPU is opt-in via docker-compose.gpu.yml (scripts/compose_up.* adds it when nvidia-smi
+    # works). Reserving an nvidia device here would stop the container on machines without one.
     command:
       - |
         ollama serve &

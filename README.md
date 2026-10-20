@@ -245,6 +245,14 @@ down with `docker compose down`. Plain `docker compose up -d` also works and alw
 in-compose `ollama` container. For a host Ollama reachable from the container, start it with
 `OLLAMA_HOST=0.0.0.0 ollama serve`.
 
+**First run takes a while.** The one-shot `data-init` service downloads the full Loghub HDFS/BGL
+releases (~1.5 GB) and Drain-parses them before the other services start; `docker compose ps`
+shows them as `Created`/`Waiting` until it finishes (`docker compose logs -f data-init` shows
+progress). For a quick start with the bundled samples only, set `MASOC_FULL_LOGHUB=0` first
+(`set MASOC_FULL_LOGHUB=0` in cmd, `$env:MASOC_FULL_LOGHUB="0"` in PowerShell,
+`export MASOC_FULL_LOGHUB=0` in sh). The in-compose `ollama` container runs on CPU by default;
+the launcher adds `docker-compose.gpu.yml` when `nvidia-smi` works.
+
 Pinned, self-contained **offline reproduction** in the image (no GUI, no model, deterministic):
 
 ```bash

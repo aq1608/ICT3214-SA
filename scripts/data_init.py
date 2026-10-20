@@ -27,6 +27,7 @@ other services ``depends_on`` (``condition: service_completed_successfully``).
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -93,6 +94,8 @@ def main(argv=None) -> int:
     ap.add_argument("--no-full-loghub", action="store_true",
                     help="fetch only the small Loghub samples (skip the ~1.5 GB full releases)")
     args = ap.parse_args(argv)
+    if os.environ.get("MASOC_FULL_LOGHUB", "1").strip() == "0":
+        args.no_full_loghub = True
 
     DATA.mkdir(parents=True, exist_ok=True)
 
