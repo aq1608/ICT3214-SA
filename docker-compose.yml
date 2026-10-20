@@ -67,20 +67,21 @@ services:
     networks: [soc_net]
 
   # --- Local model server ---
+  # CPU by default so the stack starts on ANY machine (no NVIDIA GPU required).
+  #
+  # GPU IS OPTIONAL — enable it in THIS file (no separate override file needed):
+  #   Only on a host WITH an NVIDIA GPU + the NVIDIA Container Toolkit in Docker/WSL,
+  #   UNCOMMENT the `gpus: all` line below. Leave it commented on CPU-only machines —
+  #   an active NVIDIA reservation on a host with no adapter makes the ollama container
+  #   fail to init ("nvidia-container-cli: ... no adapters were found") and hangs the stack.
+  #   (Compose has no "use GPU if present, else CPU" switch for a single service, so this is
+  #   a deliberate one-line opt-in rather than auto-detection.)
   ollama:
     image: ollama/ollama:latest
+    # gpus: all          # <-- UNCOMMENT on an NVIDIA-GPU host to accelerate inference
     volumes:
       - ollama_models:/root/.ollama
     entrypoint: ["/bin/sh", "-c"]
-     # Highlight-start
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-    # Highlight-end
     command:
       - |
         ollama serve &
