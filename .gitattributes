@@ -1,0 +1,28 @@
+# Force LF line endings for files that run inside Linux containers / as shell scripts,
+# so a Windows checkout with core.autocrlf=true does NOT rewrite them to CRLF (which
+# breaks `/bin/sh <script>` in a container: the shebang becomes `#!/bin/sh\r` and the
+# container exits non-zero — e.g. the compose `suricata`/`ingestion` services exit 2).
+*.sh            text eol=lf
+*.bash          text eol=lf
+replay.sh       text eol=lf
+ingest_all.sh   text eol=lf
+data_init.py    text eol=lf
+
+# Entry scripts and configs read inside containers: keep LF.
+Dockerfile      text eol=lf
+*.dockerfile    text eol=lf
+docker-compose*.yml text eol=lf
+*.yaml          text eol=lf
+*.yml           text eol=lf
+
+# Python stays LF (works everywhere; avoids spurious CRLF diffs).
+*.py            text eol=lf
+
+# pcaps and other binaries: never touch.
+*.pcap          binary
+*.pcapng        binary
+*.png           binary
+*.jpg           binary
+*.zip           binary
+*.tar.gz        binary
+*.mbox          binary
