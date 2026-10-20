@@ -30,7 +30,7 @@ COPY . /app
 #   ingest    -> the `elasticsearch` client for the live ingestion tail
 # The live services (ingestion, live-model dashboard runs) need agents+ingest; without
 # them the ingestion container crash-loops with `No module named 'ollama'`.
-RUN pip install --no-cache-dir -e ".[agents,ingest,eval,dev]"
+RUN pip install --no-cache-dir -e ".[agents,ingest,eval,dev,data]"
 
 # Default: reproduce the headline result offline and regenerate reports/synthetic_cascade/*.
 CMD ["python", "scripts/reproduce.py"]
