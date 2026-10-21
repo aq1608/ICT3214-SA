@@ -1,0 +1,18 @@
+# NVIDIA GPU override for the in-compose ollama container.
+#
+# Kept out of docker-compose.yml so the base stack still starts on machines WITHOUT an
+# NVIDIA GPU (Intel/AMD/no GPU): there, a `driver: nvidia` reservation makes the ollama
+# container fail to start. On NVIDIA machines this layers the GPU onto ollama.
+#
+# scripts/compose_up.* add this file automatically when `nvidia-smi` works on the host
+# (force with MASOC_GPU=1, disable with MASOC_GPU=0). Manual use:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

@@ -3,7 +3,8 @@
 # Preferred launch (uses a host Ollama if one is reachable, else the ollama container):
 #   sh scripts/compose_up.sh                 (Linux / macOS / Git-Bash)
 #   powershell -File scripts\compose_up.ps1  (Windows)
-# Plain `docker compose up -d` also works and always uses the in-compose ollama container.
+# Plain `docker compose up -d` also works and always uses the in-compose ollama container (CPU).
+# NVIDIA GPU: add `-f docker-compose.yml -f docker-compose.gpu.yml` (the scripts do this automatically).
 
 name: ict3214-sa
 
@@ -72,15 +73,8 @@ services:
     volumes:
       - ollama_models:/root/.ollama
     entrypoint: ["/bin/sh", "-c"]
-     # Highlight-start
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-    # Highlight-end
+    # CPU by default so this starts on any machine. NVIDIA GPU passthrough lives in
+    # docker-compose.gpu.yml, which scripts/compose_up.* add when `nvidia-smi` works.
     command:
       - |
         ollama serve &

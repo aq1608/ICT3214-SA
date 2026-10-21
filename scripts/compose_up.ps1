@@ -38,7 +38,24 @@ if ($probeExit -eq 0) {
   docker compose up -d elastic ingestion pipeline approval dashboard @args
 } else {
   Write-Host ">> no reachable host Ollama  ->  starting the in-compose ollama container (auto-pulls qwen2.5:3b)."
-  docker compose up -d @args
+  # GPU only if the host has an NVIDIA driver (nvidia-smi present and working). Docker's own
+  # runtime list is no signal: Docker Desktop lists an `nvidia` runtime even on Intel/AMD.
+  # Override with MASOC_GPU=1 (force) or MASOC_GPU=0 (CPU only).
+  $useGpu = $false
+  if ($env:MASOC_GPU -eq "1") { $useGpu = $true }
+  elseif ($env:MASOC_GPU -ne "0" -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
+    $ErrorActionPreference = "Continue"
+    nvidia-smi *> $null
+    $useGpu = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = $oldEAP
+  }
+  if ($useGpu) {
+    Write-Host ">> NVIDIA GPU detected  ->  ollama runs on the GPU (docker-compose.gpu.yml)."
+    docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d @args
+  } else {
+    Write-Host ">> no NVIDIA GPU  ->  ollama runs on the CPU."
+    docker compose up -d @args
+  }
 }
 
 Write-Host ">> up. dashboard: http://localhost:8080/   (docker compose ps to check health)"
